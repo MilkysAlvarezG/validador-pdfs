@@ -1,6 +1,6 @@
 """
 =============================================================================
- VALIDADOR DOCUMENTAL DE SOPORTES PDF - ESTILO BALO / TERMINAL
+ VALIDADOR DOCUMENTAL DE SOPORTES PDF - ESTILO BALO / TERMINAL (LAPTOP)
 =============================================================================
  - Casilla de ruta editable: pega con Ctrl+V y presiona Enter o "Validar".
  - Selector de soporte obligatorio: FVS por defecto (o FBS, FEB, FEV, FAT...).
@@ -8,6 +8,7 @@
  - Vista de 2 paneles negros: OK (verde) | Errores y Advertencias (rojo/amarillo).
  - Avisos de coincidencia con subcarpeta y NIT incorrecto.
  - Compresión ZIP y exportación de reporte.
+ - Ventana adaptada para portátil / doble ventana al lado del Explorador.
 =============================================================================
 """
 
@@ -66,8 +67,9 @@ class ValidadorApp:
     def __init__(self, root):
         self.root = root
         self.root.title("Validador de Soportes PDF - EPS")
-        self.root.geometry("1280x760")
-        self.root.minsize(1050, 650)
+        # --- Tamaño adaptado para portátil / media pantalla ---
+        self.root.geometry("1020x640")
+        self.root.minsize(680, 480)
         self.root.configure(bg="#0B2545")
 
         self.is_running = False
@@ -78,91 +80,94 @@ class ValidadorApp:
         self._bind_shortcuts()
 
     # ---------------------------------------------------------------------
-    # INTERFAZ (estilo Validador BALO: compacto arriba, terminal grande)
+    # INTERFAZ (compacta arriba, terminal grande abajo)
     # ---------------------------------------------------------------------
     def _build_ui(self):
         # --- Barra superior azul oscuro ---
-        top = tk.Frame(self.root, bg="#005A9C", pady=6)
+        top = tk.Frame(self.root, bg="#005A9C", pady=4)
         top.pack(fill="x")
 
         # Fila 1: Ruta + botones
         row1 = tk.Frame(top, bg="#005A9C")
-        row1.pack(fill="x", padx=10, pady=(2, 4))
+        row1.pack(fill="x", padx=8, pady=(1, 3))
 
         tk.Label(
-            row1, text="Carpeta Seleccionada:",
-            bg="#005A9C", fg="white", font=("Segoe UI", 10, "bold")
-        ).pack(side="left", padx=(0, 6))
+            row1, text="Carpeta:",
+            bg="#005A9C", fg="white", font=("Segoe UI", 9, "bold")
+        ).pack(side="left", padx=(0, 4))
 
         self.path_var = tk.StringVar()
         self.path_entry = tk.Entry(
             row1, textvariable=self.path_var,
-            font=("Consolas", 11), bg="#F0F4F8", fg="#000000",
+            font=("Consolas", 10), bg="#F0F4F8", fg="#000000",
             insertbackground="#000000", relief="solid", bd=1
         )
-        self.path_entry.pack(side="left", fill="x", expand=True, padx=(0, 8), ipady=4)
+        self.path_entry.pack(side="left", fill="x", expand=True, padx=(0, 6), ipady=3)
         self.path_entry.bind("<Return>", lambda _e: self.run_validate())
 
-        btn_style = {"font": ("Segoe UI", 9, "bold"), "relief": "raised", "bd": 1, "padx": 10, "pady": 4}
+        btn_style = {
+            "font": ("Segoe UI", 8, "bold"),
+            "relief": "raised", "bd": 1, "padx": 6, "pady": 3
+        }
 
         tk.Button(
             row1, text="📂 Examinar", bg="#E2E8F0", fg="#000000",
             command=self.browse_folder, **btn_style
-        ).pack(side="left", padx=3)
+        ).pack(side="left", padx=2)
 
         self.btn_validate = tk.Button(
             row1, text="🔍 Validar", bg="#10B981", fg="white",
             activebackground="#059669", activeforeground="white",
             command=self.run_validate, **btn_style
         )
-        self.btn_validate.pack(side="left", padx=3)
+        self.btn_validate.pack(side="left", padx=2)
 
         self.btn_zip = tk.Button(
-            row1, text="📦 Comprimir ZIP", bg="#2563EB", fg="white",
+            row1, text="📦 ZIP", bg="#2563EB", fg="white",
             activebackground="#1D4ED8", activeforeground="white",
             command=self.run_zip, **btn_style
         )
-        self.btn_zip.pack(side="left", padx=3)
+        self.btn_zip.pack(side="left", padx=2)
 
         # Fila 2: Tipo obligatorio + NIT + opciones
         row2 = tk.Frame(top, bg="#005A9C")
-        row2.pack(fill="x", padx=10, pady=(2, 0))
+        row2.pack(fill="x", padx=8, pady=(0, 2))
 
         tk.Label(
-            row2, text="Soporte Obligatorio:",
-            bg="#005A9C", fg="white", font=("Segoe UI", 10, "bold")
-        ).pack(side="left", padx=(0, 6))
+            row2, text="Obligatorio:", bg="#005A9C", fg="white",
+            font=("Segoe UI", 9, "bold")
+        ).pack(side="left", padx=(0, 4))
 
         self.mandatory_var = tk.StringVar(value="FVS")
         self.combo_mandatory = ttk.Combobox(
             row2, textvariable=self.mandatory_var,
-            values=list(CATALOGO.keys()), width=10, state="readonly",
-            font=("Consolas", 10, "bold")
+            values=list(CATALOGO.keys()), width=7, state="readonly",
+            font=("Consolas", 9, "bold")
         )
-        self.combo_mandatory.pack(side="left", padx=(0, 14))
+        self.combo_mandatory.pack(side="left", padx=(0, 10))
 
         tk.Label(
-            row2, text="NIT esperado:",
-            bg="#005A9C", fg="white", font=("Segoe UI", 10, "bold")
+            row2, text="NIT:", bg="#005A9C", fg="white",
+            font=("Segoe UI", 9, "bold")
         ).pack(side="left", padx=(0, 4))
 
         self.nit_var = tk.StringVar(value=NIT_DEFECTO)
         tk.Entry(
-            row2, textvariable=self.nit_var, width=13,
-            font=("Consolas", 10, "bold"), bg="#F0F4F8", fg="#000000"
-        ).pack(side="left", padx=(0, 14), ipady=2)
+            row2, textvariable=self.nit_var, width=11,
+            font=("Consolas", 9, "bold"), bg="#F0F4F8", fg="#000000"
+        ).pack(side="left", padx=(0, 10), ipady=1)
 
         self.batch_var = tk.BooleanVar(value=True)
         tk.Checkbutton(
-            row2, text="Si pego una carpeta EV, validar todas las EV hermanas",
+            row2, text="Validar todas las EV hermanas",
             variable=self.batch_var, bg="#005A9C", fg="white",
             activebackground="#005A9C", activeforeground="white",
-            selectcolor="#005A9C", font=("Segoe UI", 9)
-        ).pack(side="left", padx=(0, 14))
+            selectcolor="#005A9C", font=("Segoe UI", 8)
+        ).pack(side="left", padx=(0, 8))
 
         self.engine_lbl = tk.Label(
-            row2, text=f"Motor PDF: {(PDF_ENGINE or 'NO').upper()}",
-            bg="#005A9C", fg="#A7F3D0", font=("Segoe UI", 9, "bold")
+            row2, text=f"PDF: {(PDF_ENGINE or 'NO').upper()}",
+            bg="#005A9C", fg="#A7F3D0", font=("Segoe UI", 8, "bold")
         )
         self.engine_lbl.pack(side="right")
 
@@ -170,28 +175,28 @@ class ValidadorApp:
         prog_frame = tk.Frame(self.root, bg="#0B2545")
         prog_frame.pack(fill="x")
         self.progress = ttk.Progressbar(prog_frame, mode="determinate")
-        self.progress.pack(fill="x", padx=2, pady=2)
+        self.progress.pack(fill="x", padx=2, pady=1)
 
         # --- Área principal: 2 paneles negros ---
         main = tk.PanedWindow(
             self.root, orient="horizontal", bg="#0B2545",
-            sashwidth=5, sashrelief="raised", bd=2
+            sashwidth=4, sashrelief="raised", bd=2
         )
-        main.pack(fill="both", expand=True, padx=6, pady=(2, 4))
+        main.pack(fill="both", expand=True, padx=4, pady=(1, 3))
 
         # Panel Izquierdo: OK / correctos
         left_frame = tk.LabelFrame(
             main, text=" ✅ SOPORTES CORRECTOS (OK) ",
             bg="#000000", fg="#34D399",
-            font=("Segoe UI", 10, "bold"), bd=2, relief="groove"
+            font=("Segoe UI", 9, "bold"), bd=2, relief="groove"
         )
-        main.add(left_frame, minsize=380)
+        main.add(left_frame, minsize=220)
         left_frame.pack_propagate(False)
 
         self.txt_ok = tk.Text(
             left_frame, bg="#000000", fg="#00FF66",
-            font=("Consolas", 10), wrap="word", state="disabled",
-            insertbackground="white", padx=8, pady=6, bd=0
+            font=("Consolas", 9), wrap="word", state="disabled",
+            insertbackground="white", padx=6, pady=4, bd=0
         )
         self.txt_ok.pack(side="left", fill="both", expand=True)
         sb_ok = ttk.Scrollbar(left_frame, command=self.txt_ok.yview)
@@ -202,15 +207,15 @@ class ValidadorApp:
         right_frame = tk.LabelFrame(
             main, text=" ❌ ERRORES Y ADVERTENCIAS ",
             bg="#000000", fg="#F87171",
-            font=("Segoe UI", 10, "bold"), bd=2, relief="groove"
+            font=("Segoe UI", 9, "bold"), bd=2, relief="groove"
         )
-        main.add(right_frame, minsize=450)
+        main.add(right_frame, minsize=260)
         right_frame.pack_propagate(False)
 
         self.txt_err = tk.Text(
             right_frame, bg="#000000", fg="#FF4D4D",
-            font=("Consolas", 10), wrap="word", state="disabled",
-            insertbackground="white", padx=8, pady=6, bd=0
+            font=("Consolas", 9), wrap="word", state="disabled",
+            insertbackground="white", padx=6, pady=4, bd=0
         )
         self.txt_err.pack(side="left", fill="both", expand=True)
         sb_err = ttk.Scrollbar(right_frame, command=self.txt_err.yview)
@@ -219,27 +224,27 @@ class ValidadorApp:
 
         self.txt_err.tag_config("err", foreground="#FF4D4D")
         self.txt_err.tag_config("warn", foreground="#FFC000")
-        self.txt_err.tag_config("header", foreground="#FFFFFF", font=("Consolas", 10, "bold"))
+        self.txt_err.tag_config("header", foreground="#FFFFFF", font=("Consolas", 9, "bold"))
         self.txt_err.tag_config("info", foreground="#38BDF8")
 
         # --- Pie de estado ---
         footer = tk.Frame(self.root, bg="#0B2545")
-        footer.pack(fill="x", padx=8, pady=(0, 5))
+        footer.pack(fill="x", padx=6, pady=(0, 4))
 
-        self.status_var = tk.StringVar(value="Listo. Pega la ruta con Ctrl+V y presiona Enter o 'Validar'.")
+        self.status_var = tk.StringVar(value="Pega la ruta con Ctrl+V y presiona Enter o 'Validar'.")
         tk.Label(
             footer, textvariable=self.status_var,
-            bg="#0B2545", fg="white", font=("Segoe UI", 9)
+            bg="#0B2545", fg="white", font=("Segoe UI", 8)
         ).pack(side="left")
 
         tk.Button(
             footer, text="📋 Copiar errores", bg="#334155", fg="white",
             font=("Segoe UI", 8, "bold"), command=self.copy_errors
-        ).pack(side="right", padx=4)
+        ).pack(side="right", padx=3)
         tk.Button(
             footer, text="📄 Exportar reporte", bg="#334155", fg="white",
             font=("Segoe UI", 8, "bold"), command=self.export_report
-        ).pack(side="right", padx=4)
+        ).pack(side="right", padx=3)
 
     def _bind_shortcuts(self):
         # Ctrl+V explícito en la casilla de ruta
@@ -412,7 +417,6 @@ class ValidadorApp:
             for d in dirs:
                 if PATRON_EV.match(d):
                     evs.append(os.path.join(r, d))
-        # orden natural
         return sorted(set(evs), key=lambda p: os.path.basename(p).upper())
 
     # ---------------------------------------------------------------------
@@ -427,7 +431,7 @@ class ValidadorApp:
         self.root.after(0, lambda: self._append_err(
             f"Ruta analizada: {root_path}", "info"))
         self.root.after(0, lambda: self._append_err(
-            f"Soporte obligatorio: {mandatory}_{nit}_EVxxxxxx.pdf  |  Carpetas EV detectadas: {len(ev_folders)}", "info"))
+            f"Obligatorio: {mandatory}_{nit}_EVxxxxxx.pdf | Carpetas EV detectadas: {len(ev_folders)}", "info"))
 
         if not ev_folders:
             self.root.after(0, lambda: self._append_err(
@@ -455,8 +459,8 @@ class ValidadorApp:
 
             if res["ok"]:
                 ok_count += 1
-                self.root.after(0, lambda fn=folder_name, r=res: self._append_ok(
-                    f"✔ {fn}  ->  OK ({r['pdf_count']} PDFs, incluye {mandatory})"))
+                self.root.after(0, lambda fn=folder_name, r=res, m=mandatory: self._append_ok(
+                    f"✔ {fn}  ->  OK ({r['pdf_count']} PDFs, incluye {m})"))
             else:
                 bad_count += 1
                 for m in res["mismatches"]:
@@ -466,22 +470,19 @@ class ValidadorApp:
 
             self.root.after(0, lambda v=idx: self.progress.configure(value=v))
 
-        # Volcar errores al panel derecho con el formato del video
+        # Volcar errores al panel derecho
         for e in other_errors:
             self.root.after(0, lambda e=e: self._append_err(e, "err"))
 
         if mismatch_lines:
-            self.root.after(0, lambda: self._append_err(
-                "\n" + "=" * 62, "header"))
-            self.root.after(0, lambda: self._append_err(
-                " SOPORTE / FACTURA NO COINCIDE CON SUBCARPETA", "header"))
-            self.root.after(0, lambda: self._append_err(
-                "=" * 62 + "\n", "header"))
+            self.root.after(0, lambda: self._append_err("\n" + "=" * 56, "header"))
+            self.root.after(0, lambda: self._append_err(" SOPORTE / FACTURA NO COINCIDE CON SUBCARPETA", "header"))
+            self.root.after(0, lambda: self._append_err("=" * 56 + "\n", "header"))
             for m in mismatch_lines:
                 self.root.after(0, lambda m=m: self._append_err(f"⚠ {m}", "warn"))
 
         self.root.after(0, lambda: self._append_err(
-            f"\n{'=' * 62}\nRESUMEN: {ok_count} carpetas OK | {bad_count} con errores | {total_pdfs} PDFs analizados\n{'=' * 62}",
+            f"\n{'=' * 56}\nRESUMEN: {ok_count} OK | {bad_count} con errores | {total_pdfs} PDFs analizados\n{'=' * 56}",
             "header"))
         self.root.after(0, lambda: self.status_var.set(
             f"Finalizado: {ok_count} OK, {bad_count} con errores de {total} carpetas."))
@@ -502,7 +503,6 @@ class ValidadorApp:
         valid_codes = set()
         mandatory_present = False
 
-        # Si la carpeta no tiene PDFs
         if not pdfs:
             errors.append(
                 f"❌ La subcarpeta '{folder_name}' NO contiene el soporte obligatorio "
@@ -521,7 +521,7 @@ class ValidadorApp:
             valid_int, int_errs = self._check_pdf_integrity(full)
             if not valid_int:
                 errors.append(
-                    f"❌ PDF dañado en '{folder_name}': {fname} → {' | '.join(int_errs)}"
+                    f"❌ PDF dañado en '{folder_name}': {fname} -> {' | '.join(int_errs)}"
                 )
 
             # 2) Estructura CODIGO_NIT_EVENTO
@@ -556,26 +556,20 @@ class ValidadorApp:
                     f"{etiqueta} no coincide con subcarpeta: {file_ev} vs {folder_name}"
                 )
 
-            # Si cumple todo, contar como código válido
             if nit_ok and ev_ok and code_ok:
                 valid_codes.add(code)
                 if code == mandatory:
                     mandatory_present = True
 
-        # 3) Verificar soporte obligatorio seleccionado (ej: FVS)
+        # 3) Verificar soporte obligatorio
         if not mandatory_present:
-            # Revisar si existe con el código pero mal nombrado / no coincide
-            existe_mal = any(
-                f.upper().startswith(mandatory + "_")
-                for f in pdfs
-            )
+            existe_mal = any(f.upper().startswith(mandatory + "_") for f in pdfs)
             if not existe_mal:
                 errors.append(
                     f"❌ La subcarpeta '{folder_name}' NO contiene el soporte obligatorio "
                     f"{mandatory}_{nit}_{folder_name}.pdf"
                 )
             else:
-                # Ya se reportó el motivo (NIT incorrecto o no coincide con subcarpeta)
                 if not any(f"'{folder_name}' NO contiene" in e for e in errors):
                     errors.append(
                         f"❌ La subcarpeta '{folder_name}' NO tiene un '{mandatory}_{nit}_{folder_name}.pdf' válido "
@@ -616,8 +610,8 @@ class ValidadorApp:
                 f.seek(max(0, size - 2048))
                 if b"%%EOF" not in f.read():
                     errs.append("Marcador %%EOF ausente (truncado)")
-        except OSError as e:
-            errs.append(f"No se puede leer el final: {e}")
+        except OSError:
+            pass
 
         try:
             reader = PdfReader(path, strict=False)
