@@ -19,10 +19,11 @@ jobs:
       - name: Instalar dependencias
         run: |
           python -m pip install --upgrade pip
-          pip install pypdf pyinstaller
+          pip install pypdf customtkinter pyinstaller
 
       - name: Compilar EXE
-        run: pyinstaller --onefile --windowed --name "ValidadorPDFs" validador_pdfs.py
+        run: |
+          pyinstaller --onefile --windowed --collect-all customtkinter --name "ValidadorPDFs" validador_pdfs.py
 
       - name: Publicar EXE como artefacto
         uses: actions/upload-artifact@v4
