@@ -1,12 +1,11 @@
 """
 =============================================================================
- VALIDADOR ESTRUCTURAL Y COMPRESOR DE SOPORTES PDF - EDICIÓN PRO
+ VALIDADOR ESTRUCTURAL Y COMPRESOR DE SOPORTES PDF - EDICIÓN PRO v3
 =============================================================================
- Reglas principales:
-  - Estructura de nombre: CODIGO_892115010_EVXXXXXX.pdf
-  - NIT estándar fijo: 892115010
-  - Factura obligatoria: al menos uno de FBS, FEB, FEV o FAT
-  - Demás soportes (EPI, HEV, HAU, etc.): opcionales, pero si existen se validan
+ - Validación en lote de TODAS las carpetas EV* al mismo tiempo.
+ - Plan de corrección exacto: qué renombrar y qué factura agregar.
+ - Regla de nombre: CODIGO_892115010_EV008584.pdf
+ - Factura obligatoria: al menos uno de FBS, FEB, FEV o FAT.
 =============================================================================
 """
 
@@ -76,12 +75,8 @@ CATALOGO_BASE = OrderedDict([
     ("FMO", "Factura materiales de osteosíntesis"),
 ])
 
-# Grupo de factura: debe existir AL MENOS UNO de estos códigos
 GRUPO_FACTURA = {"FBS", "FEB", "FEV", "FAT"}
-
-# Obligatorios individuales extra (por defecto ninguno; la factura va en el grupo)
 OBLIGATORIOS_EXTRA_DEFECTO = set()
-
 ID_ESTANDAR_DEFECTO = "892115010"
 PATRON_CARPETA_EVENTO = re.compile(r"^EV\d+$", re.IGNORECASE)
 
@@ -92,9 +87,9 @@ class PDFValidatorApp(ctk.CTk):
         ctk.set_appearance_mode("dark")
         ctk.set_default_color_theme("blue")
 
-        self.title("Validador Documental EPS / SOAT  |  Edición Profesional")
-        self.geometry("1180x760")
-        self.minsize(1020, 680)
+        self.title("Validador Documental EPS / SOAT | Auditoría en Lote")
+        self.geometry("1240x800")
+        self.minsize(1080, 720)
         self.configure(fg_color=COLORS["bg_app"])
 
         self.selected_folder = None
@@ -151,31 +146,31 @@ class PDFValidatorApp(ctk.CTk):
         self._build_footer()
 
     def _build_header(self):
-        header = ctk.CTkFrame(self, fg_color=COLORS["bg_card"], corner_radius=0, height=68)
+        header = ctk.CTkFrame(self, fg_color=COLORS["bg_card"], corner_radius=0, height=66)
         header.grid(row=0, column=0, sticky="ew")
         header.grid_propagate(False)
         header.grid_columnconfigure(1, weight=1)
 
         badge = ctk.CTkLabel(
-            header, text="📑", font=(FONT_UI, 26),
-            fg_color="#1E293B", corner_radius=10, width=48, height=48
+            header, text="📑", font=(FONT_UI, 25),
+            fg_color="#1E293B", corner_radius=10, width=46, height=46
         )
-        badge.grid(row=0, column=0, padx=(20, 12), pady=10)
+        badge.grid(row=0, column=0, padx=(18, 12), pady=10)
 
         title_box = ctk.CTkFrame(header, fg_color="transparent")
         title_box.grid(row=0, column=1, sticky="w")
         ctk.CTkLabel(
             title_box, text="VALIDADOR DOCUMENTAL DE SOPORTES",
-            font=(FONT_UI, 17, "bold"), text_color=COLORS["text_main"]
+            font=(FONT_UI, 16, "bold"), text_color=COLORS["text_main"]
         ).pack(anchor="w")
         ctk.CTkLabel(
             title_box,
-            text="Auditoría estructural de carpetas EV  •  Factura obligatoria (FBS/FEB/FEV/FAT)  •  Integridad PDF  •  ZIP",
-            font=(FONT_UI, 11), text_color=COLORS["text_sub"]
+            text="Auditoría en lote de todas las carpetas EV • Plan exacto de corrección • ZIP",
+            font=(FONT_UI, 10), text_color=COLORS["text_sub"]
         ).pack(anchor="w")
 
         right_box = ctk.CTkFrame(header, fg_color="transparent")
-        right_box.grid(row=0, column=2, sticky="e", padx=20)
+        right_box.grid(row=0, column=2, sticky="e", padx=18)
 
         ctk.CTkLabel(
             right_box, text="● MOTOR PDF: " + (PDF_ENGINE or "NO DISPONIBLE").upper(),
@@ -193,32 +188,39 @@ class PDFValidatorApp(ctk.CTk):
     def _build_top_controls(self):
         card = ctk.CTkFrame(self, fg_color=COLORS["bg_card"], corner_radius=12,
                             border_width=1, border_color=COLORS["border"])
-        card.grid(row=1, column=0, sticky="ew", padx=18, pady=(14, 8))
+        card.grid(row=1, column=0, sticky="ew", padx=18, pady=(12, 6))
         card.grid_columnconfigure(1, weight=1)
 
         ctk.CTkLabel(
             card, text="📁 Carpeta Raíz:", font=(FONT_UI, 12, "bold"),
             text_color=COLORS["text_sub"]
-        ).grid(row=0, column=0, padx=(16, 8), pady=12, sticky="w")
+        ).grid(row=0, column=0, padx=(16, 8), pady=10, sticky="w")
 
         self.path_entry = ctk.CTkEntry(
-            card, placeholder_text="Seleccione la carpeta principal (Contabilidad, EV, etc.)...",
+            card, placeholder_text="Seleccione carpeta padre (EV o Contabilidad) o una carpeta EV...",
             font=(FONT_UI, 12), fg_color="#0B1120", border_color=COLORS["border_light"],
-            text_color=COLORS["text_main"], height=38, state="readonly"
+            text_color=COLORS["text_main"], height=36, state="readonly"
         )
-        self.path_entry.grid(row=0, column=1, sticky="ew", padx=8, pady=12)
+        self.path_entry.grid(row=0, column=1, sticky="ew", padx=8, pady=10)
+
+        self.batch_var = tk.BooleanVar(value=True)
+        ctk.CTkCheckBox(
+            card, text="Todas las carpetas EV en lote", variable=self.batch_var,
+            font=(FONT_UI, 11, "bold"), text_color=COLORS["accent"],
+            checkbox_width=20, checkbox_height=20
+        ).grid(row=0, column=2, padx=10, pady=10)
 
         ctk.CTkButton(
-            card, text="🔍 Examinar...", width=120, height=38,
+            card, text="🔍 Examinar...", width=110, height=36,
             fg_color=COLORS["blue_btn"], hover_color=COLORS["blue_hover"],
             font=(FONT_UI, 12, "bold"), command=self.select_folder
-        ).grid(row=0, column=2, padx=8, pady=12)
+        ).grid(row=0, column=3, padx=6, pady=10)
 
         ctk.CTkButton(
-            card, text="🧹 Limpiar", width=95, height=38,
+            card, text="🧹 Limpiar", width=90, height=36,
             fg_color="#1E293B", hover_color="#334155",
             font=(FONT_UI, 12), command=self.reset_ui
-        ).grid(row=0, column=3, padx=(8, 16), pady=12)
+        ).grid(row=0, column=4, padx=(6, 14), pady=10)
 
     def _build_kpi_cards(self):
         kpi_frame = ctk.CTkFrame(self, fg_color="transparent")
@@ -234,7 +236,7 @@ class PDFValidatorApp(ctk.CTk):
         ]
         for idx, (key, label, default, color) in enumerate(specs):
             card = ctk.CTkFrame(kpi_frame, fg_color=COLORS["bg_card"], corner_radius=10,
-                                border_width=1, border_color=COLORS["border"], height=74)
+                                border_width=1, border_color=COLORS["border"], height=70)
             card.grid(row=0, column=idx, sticky="ew", padx=(0 if idx == 0 else 8, 0))
             card.grid_propagate(False)
 
@@ -247,7 +249,7 @@ class PDFValidatorApp(ctk.CTk):
             ctk.CTkLabel(
                 info, text=label, font=(FONT_UI, 9, "bold"),
                 text_color=COLORS["text_sub"]
-            ).pack(anchor="w", pady=(10, 0))
+            ).pack(anchor="w", pady=(8, 0))
 
             val_lbl = ctk.CTkLabel(
                 info, text=default, font=(FONT_UI, 20, "bold"),
@@ -262,28 +264,28 @@ class PDFValidatorApp(ctk.CTk):
         btn_bar.grid_columnconfigure(0, weight=1)
 
         self.btn_validate = ctk.CTkButton(
-            btn_bar, text="🔍 VALIDAR ESTRUCTURA Y PDFs", height=40,
+            btn_bar, text="🔍 VALIDAR TODAS LAS CARPETAS", height=38,
             fg_color=COLORS["blue_btn"], hover_color=COLORS["blue_hover"],
             font=(FONT_UI, 12, "bold"), command=lambda: self.run_task("validate")
         )
         self.btn_validate.grid(row=0, column=0, sticky="ew", padx=(0, 6))
 
         self.btn_both = ctk.CTkButton(
-            btn_bar, text="⚡ VALIDAR Y COMPRIMIR ZIP", height=40,
+            btn_bar, text="⚡ VALIDAR TODO Y COMPRIMIR ZIP", height=38,
             fg_color=COLORS["green"], hover_color="#059669",
             font=(FONT_UI, 12, "bold"), command=lambda: self.run_task("both")
         )
         self.btn_both.grid(row=0, column=1, sticky="ew", padx=6)
 
         self.btn_compress = ctk.CTkButton(
-            btn_bar, text="📦 SOLO COMPRIMIR EN ZIP", height=40,
+            btn_bar, text="📦 SOLO COMPRIMIR EN ZIP", height=38,
             fg_color="#334155", hover_color="#475569",
             font=(FONT_UI, 12, "bold"), command=lambda: self.run_task("compress")
         )
         self.btn_compress.grid(row=0, column=2, sticky="ew", padx=6)
 
         self.btn_report = ctk.CTkButton(
-            btn_bar, text="📄 Exportar Reporte", height=40, width=170,
+            btn_bar, text="📄 Exportar Reporte", height=38, width=160,
             fg_color="#1E293B", hover_color="#334155",
             font=(FONT_UI, 12, "bold"), command=self.export_report
         )
@@ -291,41 +293,50 @@ class PDFValidatorApp(ctk.CTk):
 
     def _build_main_workspace(self):
         workspace = ctk.CTkFrame(self, fg_color="transparent")
-        workspace.grid(row=4, column=0, sticky="nsew", padx=18, pady=(4, 8))
-        workspace.grid_columnconfigure(0, weight=5)
-        workspace.grid_columnconfigure(1, weight=6)
+        workspace.grid(row=4, column=0, sticky="nsew", padx=18, pady=(2, 8))
+        workspace.grid_columnconfigure(0, weight=1)
         workspace.grid_rowconfigure(0, weight=1)
 
-        left_card = ctk.CTkFrame(workspace, fg_color=COLORS["bg_card"], corner_radius=12,
-                                 border_width=1, border_color=COLORS["border"])
-        left_card.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
-        left_card.grid_rowconfigure(1, weight=1)
-        left_card.grid_columnconfigure(0, weight=1)
+        self.tabs = ctk.CTkTabview(
+            workspace, fg_color=COLORS["bg_card"], segmented_button_fg_color=COLORS["bg_card_alt"],
+            segmented_button_selected_color=COLORS["blue_btn"],
+            segmented_button_selected_hover_color=COLORS["blue_hover"],
+            segmented_button_unselected_color=COLORS["bg_card_alt"],
+            segmented_button_unselected_hover_color="#334155",
+            text_color=COLORS["text_main"], corner_radius=12,
+            border_width=1, border_color=COLORS["border"]
+        )
+        self.tabs.grid(row=0, column=0, sticky="nsew")
 
-        ctk.CTkLabel(
-            left_card, text="📊 RESUMEN POR CARPETA DE EVENTO",
-            font=(FONT_UI, 11, "bold"), text_color=COLORS["text_sub"]
-        ).grid(row=0, column=0, sticky="w", padx=14, pady=(10, 6))
+        tab_folders = self.tabs.add("📊 Carpetas EV")
+        tab_fix = self.tabs.add("📋 Plan de Corrección (Qué hacer)")
+        tab_console = self.tabs.add("🖥 Consola Técnica")
 
-        tree_container = ctk.CTkFrame(left_card, fg_color=COLORS["console_bg"], corner_radius=8)
-        tree_container.grid(row=1, column=0, sticky="nsew", padx=10, pady=(0, 10))
+        # --- TAB 1: Carpetas ---
+        tab_folders.grid_rowconfigure(0, weight=1)
+        tab_folders.grid_columnconfigure(0, weight=1)
+
+        tree_container = ctk.CTkFrame(tab_folders, fg_color=COLORS["console_bg"], corner_radius=8)
+        tree_container.grid(row=0, column=0, sticky="nsew", padx=6, pady=6)
         tree_container.grid_rowconfigure(0, weight=1)
         tree_container.grid_columnconfigure(0, weight=1)
 
-        cols = ("carpeta", "estado", "pdfs", "detalle")
+        cols = ("carpeta", "estado", "pdfs", "factura", "detalle")
         self.tree = ttk.Treeview(
             tree_container, columns=cols, show="headings",
             style="Audit.Treeview", selectmode="browse"
         )
-        self.tree.heading("carpeta", text="Carpeta")
+        self.tree.heading("carpeta", text="Carpeta EV")
         self.tree.heading("estado", text="Estado")
         self.tree.heading("pdfs", text="PDFs")
-        self.tree.heading("detalle", text="Observación principal")
+        self.tree.heading("factura", text="Factura")
+        self.tree.heading("detalle", text="Problemas detectados")
 
-        self.tree.column("carpeta", width=95, anchor="w")
-        self.tree.column("estado", width=80, anchor="center")
-        self.tree.column("pdfs", width=50, anchor="center")
-        self.tree.column("detalle", width=190, anchor="w")
+        self.tree.column("carpeta", width=110, anchor="w")
+        self.tree.column("estado", width=90, anchor="center")
+        self.tree.column("pdfs", width=55, anchor="center")
+        self.tree.column("factura", width=90, anchor="center")
+        self.tree.column("detalle", width=460, anchor="w")
 
         self.tree.tag_configure("ok", foreground=COLORS["green"])
         self.tree.tag_configure("error", foreground=COLORS["red"])
@@ -338,21 +349,47 @@ class PDFValidatorApp(ctk.CTk):
         )
         self.tree.configure(yscrollcommand=scroll.set)
         scroll.grid(row=0, column=1, sticky="ns")
-        self.tree.bind("<<TreeviewSelect>>", self._on_tree_select)
 
-        right_card = ctk.CTkFrame(workspace, fg_color=COLORS["bg_card"], corner_radius=12,
-                                  border_width=1, border_color=COLORS["border"])
-        right_card.grid(row=0, column=1, sticky="nsew", padx=(8, 0))
-        right_card.grid_rowconfigure(1, weight=1)
-        right_card.grid_columnconfigure(0, weight=1)
+        # --- TAB 2: Plan de Corrección ---
+        tab_fix.grid_rowconfigure(1, weight=1)
+        tab_fix.grid_columnconfigure(0, weight=1)
 
+        fix_bar = ctk.CTkFrame(tab_fix, fg_color="transparent")
+        fix_bar.grid(row=0, column=0, sticky="ew", padx=8, pady=(6, 2))
         ctk.CTkLabel(
-            right_card, text="🖥 CONSOLA DE AUDITORÍA EN TIEMPO REAL",
-            font=(FONT_UI, 11, "bold"), text_color=COLORS["text_sub"]
-        ).grid(row=0, column=0, sticky="w", padx=14, pady=(10, 6))
+            fix_bar, text="Instrucciones exactas para corregir nombres y archivos faltantes:",
+            font=(FONT_UI, 12, "bold"), text_color=COLORS["text_sub"]
+        ).pack(side="left", padx=4)
+        ctk.CTkButton(
+            fix_bar, text="📋 Copiar Plan", width=120, height=30,
+            fg_color="#1E293B", hover_color="#334155", command=self.copy_fix_plan
+        ).pack(side="right", padx=4)
 
-        console_frame = ctk.CTkFrame(right_card, fg_color=COLORS["console_bg"], corner_radius=8)
-        console_frame.grid(row=1, column=0, sticky="nsew", padx=10, pady=(0, 10))
+        self.fix_text = tk.Text(
+            tab_fix, bg=COLORS["console_bg"], fg=COLORS["text_main"],
+            insertbackground=COLORS["text_main"], relief="flat",
+            font=(FONT_MONO, 10), wrap="word", state="disabled",
+            padx=12, pady=10, borderwidth=0
+        )
+        self.fix_text.grid(row=1, column=0, sticky="nsew", padx=6, pady=(2, 6))
+        self.fix_text.tag_config("folder", foreground="#38BDF8", font=(FONT_MONO, 11, "bold"))
+        self.fix_text.tag_config("rename", foreground="#FBBF24")
+        self.fix_text.tag_config("missing", foreground="#F87171")
+        self.fix_text.tag_config("ok", foreground="#34D399")
+        self.fix_text.tag_config("sub", foreground="#94A3B8")
+
+        fix_scroll = ttk.Scrollbar(
+            tab_fix, orient="vertical", command=self.fix_text.yview,
+            style="Audit.Vertical.TScrollbar"
+        )
+        self.fix_text.configure(yscrollcommand=fix_scroll.set)
+
+        # --- TAB 3: Consola ---
+        tab_console.grid_rowconfigure(0, weight=1)
+        tab_console.grid_columnconfigure(0, weight=1)
+
+        console_frame = ctk.CTkFrame(tab_console, fg_color=COLORS["console_bg"], corner_radius=8)
+        console_frame.grid(row=0, column=0, sticky="nsew", padx=6, pady=6)
         console_frame.grid_rowconfigure(0, weight=1)
         console_frame.grid_columnconfigure(0, weight=1)
 
@@ -362,8 +399,7 @@ class PDFValidatorApp(ctk.CTk):
             font=(FONT_MONO, 10), wrap="word", state="disabled",
             padx=10, pady=8, borderwidth=0
         )
-        self.log_text.grid(row=0, column=0, sticky="nsew", padx=(4, 0), pady=4)
-
+        self.log_text.grid(row=0, column=0, sticky="nsew", padx=4, pady=4)
         self.log_text.tag_config("info", foreground="#38BDF8")
         self.log_text.tag_config("ok", foreground="#34D399")
         self.log_text.tag_config("error", foreground="#F87171")
@@ -378,7 +414,7 @@ class PDFValidatorApp(ctk.CTk):
         log_scroll.grid(row=0, column=1, sticky="ns")
 
     def _build_footer(self):
-        footer = ctk.CTkFrame(self, fg_color=COLORS["bg_card"], corner_radius=0, height=52)
+        footer = ctk.CTkFrame(self, fg_color=COLORS["bg_card"], corner_radius=0, height=50)
         footer.grid(row=5, column=0, sticky="ew")
         footer.grid_propagate(False)
         footer.grid_columnconfigure(0, weight=1)
@@ -387,14 +423,14 @@ class PDFValidatorApp(ctk.CTk):
             footer, height=10, corner_radius=5,
             fg_color="#1E293B", progress_color=COLORS["accent"]
         )
-        self.progress.grid(row=0, column=0, sticky="ew", padx=18, pady=(12, 4))
+        self.progress.grid(row=0, column=0, sticky="ew", padx=18, pady=(10, 4))
         self.progress.set(0)
 
         bottom_row = ctk.CTkFrame(footer, fg_color="transparent")
         bottom_row.grid(row=1, column=0, sticky="ew", padx=18, pady=(0, 6))
         bottom_row.grid_columnconfigure(0, weight=1)
 
-        self.status_var = tk.StringVar(value="Listo para auditar. Seleccione una carpeta raíz.")
+        self.status_var = tk.StringVar(value="Listo. Seleccione la carpeta padre (EV o Contabilidad) para validar TODAS las carpetas.")
         ctk.CTkLabel(
             bottom_row, textvariable=self.status_var,
             font=(FONT_UI, 11), text_color=COLORS["text_sub"]
@@ -410,7 +446,7 @@ class PDFValidatorApp(ctk.CTk):
     def _update_rules_badge(self):
         extras = ", ".join(sorted(self.obligatorios_extra)) if self.obligatorios_extra else "solo factura"
         self.rules_badge_var.set(
-            f"NIT: {self.id_estandar} | Obligatorio: Factura ({'/'.join(sorted(GRUPO_FACTURA))}) | Extras: {extras}"
+            f"NIT: {self.id_estandar} | Obligatorio: Factura (FBS/FEB/FEV/FAT) | Extras: {extras}"
         )
 
     def log_msg(self, msg, tag="sub"):
@@ -426,6 +462,20 @@ class PDFValidatorApp(ctk.CTk):
         self.log_text.delete("1.0", tk.END)
         self.log_text.configure(state="disabled")
 
+    def _set_fix_plan_text(self, text):
+        self.fix_text.configure(state="normal")
+        self.fix_text.delete("1.0", tk.END)
+        self.fix_text.insert(tk.END, text)
+        self.fix_text.configure(state="disabled")
+
+    def copy_fix_plan(self):
+        content = self.fix_text.get("1.0", tk.END).strip()
+        if not content:
+            return
+        self.clipboard_clear()
+        self.clipboard_append(content)
+        messagebox.showinfo("Copiado", "El plan de corrección fue copiado al portapapeles.")
+
     def reset_ui(self):
         if self.is_running:
             return
@@ -435,17 +485,18 @@ class PDFValidatorApp(ctk.CTk):
         self.path_entry.delete(0, tk.END)
         self.path_entry.configure(state="readonly")
         self.clear_log()
+        self._set_fix_plan_text("")
         for item in self.tree.get_children():
             self.tree.delete(item)
         for k in self.kpi_vars:
             self.kpi_vars[k].configure(text="0")
         self.progress.set(0)
-        self.status_var.set("Listo para auditar. Seleccione una carpeta raíz.")
+        self.status_var.set("Listo. Seleccione la carpeta padre (EV o Contabilidad) para validar TODAS las carpetas.")
 
     def select_folder(self):
         if self.is_running:
             return
-        folder = filedialog.askdirectory(title="Seleccione la carpeta raíz a auditar")
+        folder = filedialog.askdirectory(title="Seleccione carpeta padre (EV / Contabilidad) o una carpeta EV...")
         if folder:
             self.selected_folder = folder
             self.path_entry.configure(state="normal")
@@ -453,7 +504,7 @@ class PDFValidatorApp(ctk.CTk):
             self.path_entry.insert(0, folder)
             self.path_entry.configure(state="readonly")
             self.log_msg(f"Carpeta cargada: {folder}", "info")
-            self.status_var.set("Carpeta lista. Elija una acción de auditoría.")
+            self.status_var.set("Carpeta lista. Pulsa VALIDAR TODAS LAS CARPETAS.")
 
     def set_running(self, running):
         self.is_running = running
@@ -473,8 +524,8 @@ class PDFValidatorApp(ctk.CTk):
         if self.is_running:
             return
         dlg = ctk.CTkToplevel(self)
-        dlg.title("Configuración de Reglas de Auditoría")
-        dlg.geometry("640x600")
+        dlg.title("Configuración de Reglas")
+        dlg.geometry("620x560")
         dlg.configure(fg_color=COLORS["bg_app"])
         dlg.transient(self)
         dlg.grab_set()
@@ -485,7 +536,7 @@ class PDFValidatorApp(ctk.CTk):
         ).pack(pady=(16, 4), padx=20, anchor="w")
 
         ctk.CTkLabel(
-            dlg, text="NIT estándar esperado en el nombre de los PDFs:",
+            dlg, text="NIT estándar esperado:",
             font=(FONT_UI, 11), text_color=COLORS["text_sub"]
         ).pack(padx=20, anchor="w")
 
@@ -495,8 +546,8 @@ class PDFValidatorApp(ctk.CTk):
 
         ctk.CTkLabel(
             dlg,
-            text="Obligatorio siempre: FACTURA (al menos uno de FBS, FEB, FEV, FAT).\n"
-                 "Marque abajo si además desea exigir algún soporte extra:",
+            text="Factura obligatoria: al menos uno de FBS, FEB, FEV o FAT.\n"
+                 "Marque si además desea exigir algún soporte extra:",
             font=(FONT_UI, 11), text_color=COLORS["accent"], justify="left"
         ).pack(padx=20, anchor="w", pady=(0, 6))
 
@@ -506,7 +557,7 @@ class PDFValidatorApp(ctk.CTk):
         check_vars = {}
         for code, desc in self.codigos_catalogo.items():
             if code in GRUPO_FACTURA:
-                continue  # la factura ya es obligatoria por grupo
+                continue
             var = tk.BooleanVar(value=(code in self.obligatorios_extra))
             check_vars[code] = var
             row = ctk.CTkFrame(scroll, fg_color="transparent")
@@ -519,28 +570,23 @@ class PDFValidatorApp(ctk.CTk):
         def save_rules():
             new_id = id_entry.get().strip()
             if not new_id:
-                messagebox.showwarning("Aviso", "El NIT estándar no puede estar vacío.", parent=dlg)
+                messagebox.showwarning("Aviso", "El NIT no puede estar vacío.", parent=dlg)
                 return
             self.id_estandar = new_id
             self.obligatorios_extra = {c for c, v in check_vars.items() if v.get()}
             self._update_rules_badge()
-            self.log_msg(
-                f"Reglas actualizadas → NIT: {self.id_estandar} | Factura obligatoria (FBS/FEB/FEV/FAT) | "
-                f"Extras: {', '.join(sorted(self.obligatorios_extra)) or 'ninguno'}",
-                "info"
-            )
+            self.log_msg(f"Reglas actualizadas → NIT: {self.id_estandar}", "info")
             dlg.destroy()
 
         btn_row = ctk.CTkFrame(dlg, fg_color="transparent")
         btn_row.pack(fill="x", padx=20, pady=(0, 16))
         ctk.CTkButton(
-            btn_row, text="Guardar Reglas", fg_color=COLORS["blue_btn"],
-            hover_color=COLORS["blue_hover"], font=(FONT_UI, 12, "bold"),
-            command=save_rules, width=150, height=36
+            btn_row, text="Guardar", fg_color=COLORS["blue_btn"],
+            hover_color=COLORS["blue_hover"], command=save_rules, width=120, height=34
         ).pack(side="right")
         ctk.CTkButton(
             btn_row, text="Cancelar", fg_color="#334155", hover_color="#475569",
-            font=(FONT_UI, 12), command=dlg.destroy, width=110, height=36
+            command=dlg.destroy, width=100, height=34
         ).pack(side="right", padx=8)
 
     def run_task(self, task):
@@ -566,7 +612,7 @@ class PDFValidatorApp(ctk.CTk):
                 filetypes=[("Archivo ZIP", "*.zip"), ("Todos", "*.*")]
             )
             if not zip_path:
-                self.log_msg("Compresión cancelada por el usuario.", "warn")
+                self.log_msg("Compresión cancelada.", "warn")
                 return
 
         if task in ("validate", "both"):
@@ -576,6 +622,7 @@ class PDFValidatorApp(ctk.CTk):
             for k in self.kpi_vars:
                 self.kpi_vars[k].configure(text="0")
             self.clear_log()
+            self._set_fix_plan_text("")
 
         self.set_running(True)
         self.progress.set(0)
@@ -598,8 +645,8 @@ class PDFValidatorApp(ctk.CTk):
                     def ask():
                         proceed[0] = messagebox.askyesno(
                             "Hallazgos detectados",
-                            "Se encontraron carpetas sin factura o con errores en nombres/PDFs.\n\n"
-                            "¿Desea comprimir la carpeta en ZIP de todas formas?"
+                            "Hay carpetas con archivos mal nombrados o falta de factura.\n\n"
+                            "¿Desea comprimir en ZIP de todas formas?"
                         )
                         done.set()
 
@@ -608,7 +655,7 @@ class PDFValidatorApp(ctk.CTk):
                     if proceed[0]:
                         self._do_compress(zip_path)
                     else:
-                        self.after(0, lambda: self.log_msg("Compresión cancelada por el usuario.", "warn"))
+                        self.after(0, lambda: self.log_msg("Compresión cancelada.", "warn"))
         except Exception as e:
             self.after(0, lambda e=e: self.log_msg(f"Error inesperado: {e}", "error"))
         finally:
@@ -616,33 +663,52 @@ class PDFValidatorApp(ctk.CTk):
             self.after(0, lambda: self.status_var.set("Proceso finalizado."))
 
     def _find_event_folders(self, root_folder):
-        base = os.path.basename(os.path.normpath(root_folder))
-        if PATRON_CARPETA_EVENTO.match(base):
-            return [root_folder]
+        """
+        Encuentra TODAS las carpetas EV* al mismo tiempo.
+        - Si el usuario elige una carpeta EVXXXX y 'lote' está marcado,
+          busca todas las carpetas EV* hermanas en la carpeta padre.
+        - Si elige 'EV' o 'Contabilidad', recorre recursivamente todas las EV*.
+        """
+        norm_root = os.path.normpath(root_folder)
+        base = os.path.basename(norm_root)
+
+        search_root = norm_root
+        if self.batch_var.get() and PATRON_CARPETA_EVENTO.match(base):
+            parent = os.path.dirname(norm_root)
+            if os.path.isdir(parent):
+                search_root = parent
 
         folders = []
-        for r, dirs, _files in os.walk(root_folder):
+        for r, dirs, _files in os.walk(search_root):
             for d in dirs:
                 if PATRON_CARPETA_EVENTO.match(d):
                     folders.append(os.path.join(r, d))
+
+        # Si la ruta misma es EV* y no se encontró en el walk (caso raro), incluirla
+        if PATRON_CARPETA_EVENTO.match(base) and norm_root not in folders:
+            folders.append(norm_root)
+
+        # Si no hay ninguna EV*, validar las carpetas que tengan PDFs
         if not folders:
-            for r, _dirs, files in os.walk(root_folder):
+            for r, _dirs, files in os.walk(search_root):
                 if any(f.lower().endswith(".pdf") for f in files):
                     folders.append(r)
+
         return sorted(set(folders))
 
     def _do_validate(self):
         root_folder = self.selected_folder
         event_folders = self._find_event_folders(root_folder)
 
-        self.after(0, lambda: self.log_msg("═" * 68, "info"))
-        self.after(0, lambda: self.log_msg(f"INICIO DE AUDITORÍA ESTRUCTURAL → {root_folder}", "info"))
+        self.after(0, lambda: self.log_msg("═" * 72, "info"))
+        self.after(0, lambda: self.log_msg(f"AUDITORÍA EN LOTE → {root_folder}", "info"))
         self.after(0, lambda: self.log_msg(
             f"Reglas: NIT={self.id_estandar} | Factura obligatoria (FBS/FEB/FEV/FAT) | "
             f"Extras={', '.join(sorted(self.obligatorios_extra)) or 'ninguno'}",
             "sub"
         ))
-        self.after(0, lambda: self.log_msg("═" * 68, "info"))
+        self.after(0, lambda: self.log_msg(f"Carpetas EV detectadas: {len(event_folders)}", "info"))
+        self.after(0, lambda: self.log_msg("═" * 72, "info"))
 
         if not event_folders:
             self.after(0, lambda: self.log_msg("No se encontraron carpetas de evento (EV...).", "warn"))
@@ -655,11 +721,14 @@ class PDFValidatorApp(ctk.CTk):
         bad_folders = 0
         total_pdfs = 0
         total_corrupt = 0
+        plan_lines = []
+        plan_lines.append("PLAN DE CORRECCIÓN GLOBAL (TODAS LAS CARPETAS)\n")
+        plan_lines.append("=" * 76 + "\n\n")
 
         for i, folder in enumerate(event_folders, 1):
             folder_name = os.path.basename(os.path.normpath(folder))
             self.after(0, lambda fn=folder_name, idx=i, t=total: self.status_var.set(
-                f"Auditando carpeta {idx} de {t}: {fn}"))
+                f"Auditando {idx} de {t}: {fn}"))
             self.after(0, lambda fn=folder_name: self.log_msg(f"► Carpeta: {fn}", "info"))
 
             result = self._validate_event_folder(folder, folder_name)
@@ -670,27 +739,73 @@ class PDFValidatorApp(ctk.CTk):
             if result["ok"]:
                 ok_folders += 1
                 self.after(0, lambda r=result: self.log_msg(
-                    f"   ✔ {r['folder']}: Válida. Factura OK y PDFs correctos ({r['pdf_count']} PDFs).", "ok"))
+                    f"   ✔ {r['folder']}: OK ({r['pdf_count']} PDFs)", "ok"))
                 self.after(0, lambda r=result: self.tree.insert(
-                    "", "end", values=(r["folder"], "✔ OK", r["pdf_count"], "Factura y estructura OK"), tags=("ok",)))
+                    "", "end",
+                    values=(r["folder"], "✔ OK", r["pdf_count"], "Sí / OK", "Estructura y factura correctas"),
+                    tags=("ok",)
+                ))
+                plan_lines.append(f"📁 {folder_name}  [✔ OK]\n")
+                plan_lines.append("   Sin correcciones pendientes.\n\n")
             else:
                 bad_folders += 1
+                resumen = result["summary_errors"]
                 for err in result["errors"]:
                     self.after(0, lambda e=err: self.log_msg(f"   ✖ {e}", "error"))
-                first_err = result["errors"][0] if result["errors"] else "Con hallazgos"
-                self.after(0, lambda r=result, fe=first_err: self.tree.insert(
-                    "", "end", values=(r["folder"], "✖ ERROR", r["pdf_count"], fe[:45]), tags=("error",)))
+                self.after(0, lambda r=result, rs=resumen: self.tree.insert(
+                    "", "end",
+                    values=(r["folder"], "✖ ERROR", r["pdf_count"],
+                            "FALTA" if r["factura_falta"] else "OK",
+                            rs),
+                    tags=("error",)
+                ))
+
+                plan_lines.append(f"📁 {folder_name}  [✖ ERROR]\n")
+                for idx_c, corr in enumerate(result["corrections"], 1):
+                    if corr["tipo"] == "RENOMBRAR":
+                        plan_lines.append(
+                            f"   {idx_c}. RENOMBRAR ARCHIVO:\n"
+                            f"      Actual:    {corr['actual']}\n"
+                            f"      Corregir:  {corr['correcto']}\n"
+                            f"      Motivo:    {corr['motivo']}\n"
+                        )
+                    elif corr["tipo"] == "FACTURA":
+                        plan_lines.append(
+                            f"   {idx_c}. AGREGAR FACTURA OBLIGATORIA:\n"
+                            f"      {corr['motivo']}\n"
+                        )
+                    elif corr["tipo"] == "PDF_CORRUPTO":
+                        plan_lines.append(
+                            f"   {idx_c}. REEMPLAZAR / REPARAR PDF DAÑADO:\n"
+                            f"      Archivo: {corr['actual']}\n"
+                            f"      Motivo:  {corr['motivo']}\n"
+                        )
+                plan_lines.append("\n")
 
             self.after(0, lambda v=i, t=total: self.progress.set(v / t))
             self.after(0, lambda idx=i, ok=ok_folders, bad=bad_folders, p=total_pdfs, c=total_corrupt: self._update_kpis(
                 idx, ok, bad, p, c))
 
-        self.after(0, lambda: self.log_msg("═" * 68, "info"))
+        if bad_folders == 0:
+            plan_lines.append("=" * 76 + "\n")
+            plan_lines.append("✅ TODAS LAS CARPETAS ESTÁN CORRECTAS.\n")
+        else:
+            plan_lines.append("=" * 76 + "\n")
+            plan_lines.append(f"⚠ TOTAL CARPETAS CON CORRECCIONES: {bad_folders} de {total}\n")
+
+        plan_text = "".join(plan_lines)
+        self.after(0, lambda pt=plan_text: self._set_fix_plan_text(pt))
+        if bad_folders > 0:
+            self.after(0, lambda: self.tabs.set("📋 Plan de Corrección (Qué hacer)"))
+
+        self.after(0, lambda: self.log_msg("═" * 72, "info"))
         self.after(0, lambda: self.log_msg(
-            f"RESUMEN: {ok_folders} carpetas OK | {bad_folders} con hallazgos | {total_pdfs} PDFs analizados ({total_corrupt} corruptos)",
-            "ok" if bad_folders == 0 else "warn"))
+            f"RESUMEN GLOBAL: {ok_folders} carpetas OK | {bad_folders} con errores | "
+            f"{total_pdfs} PDFs analizados ({total_corrupt} corruptos)",
+            "ok" if bad_folders == 0 else "warn"
+        ))
         self.after(0, lambda: self.status_var.set(
-            f"Auditoría finalizada: {ok_folders} OK, {bad_folders} con hallazgos."))
+            f"Finalizado: {ok_folders} OK, {bad_folders} con errores de {total} carpetas."))
         return bad_folders == 0
 
     def _update_kpis(self, folders, ok, bad, pdfs, corrupt):
@@ -705,65 +820,139 @@ class PDFValidatorApp(ctk.CTk):
         others = [f for f in files if not f.lower().endswith(".pdf")]
 
         errors = []
+        corrections = []
         encontrados = {}
+        codigos_mal_nombrados = set()
         corrupt_count = 0
 
         if not pdfs:
             errors.append("La carpeta no contiene archivos PDF.")
+            corrections.append({
+                "tipo": "FACTURA",
+                "motivo": "La carpeta está vacía o sin PDFs. Agregue la factura FBS_892115010_EV008584.pdf"
+            })
 
         for fname in pdfs:
             full = os.path.join(folder, fname)
             stem = os.path.splitext(fname)[0]
 
+            # 1) Integridad interna del PDF
             valid_pdf, pdf_errs = self._validate_pdf_integrity(full)
             if not valid_pdf:
                 corrupt_count += 1
-                errors.append(f"PDF corrupto/ilegible: {fname} → {' | '.join(pdf_errs)}")
+                msg = f"PDF corrupto/ilegible: {fname} → {' | '.join(pdf_errs)}"
+                errors.append(msg)
+                corrections.append({
+                    "tipo": "PDF_CORRUPTO",
+                    "actual": fname,
+                    "motivo": " | ".join(pdf_errs)
+                })
 
+            # 2) Estructura del nombre: CODIGO_NIT_EVENTO.pdf
             parts = stem.split("_")
             if len(parts) != 3:
-                errors.append(f"Nombre inválido (esperado CODIGO_{self.id_estandar}_{folder_name}.pdf): {fname}")
+                code_guess = parts[0].upper() if parts else "CODIGO"
+                expected = f"{code_guess}_{self.id_estandar}_{folder_name}.pdf"
+                errors.append(f"Nombre inválido: {fname} (debe tener formato CODIGO_{self.id_estandar}_{folder_name}.pdf)")
+                corrections.append({
+                    "tipo": "RENOMBRAR",
+                    "actual": fname,
+                    "correcto": expected,
+                    "motivo": f"El nombre debe tener exactamente 3 partes separadas por '_': CODIGO_{self.id_estandar}_{folder_name}.pdf"
+                })
             else:
-                code, id_part, folder_part = parts[0].upper(), parts[1], parts[2]
-                name_ok = True
-                if code not in self.codigos_catalogo:
-                    name_ok = False
+                code = parts[0].upper()
+                id_part = parts[1]
+                folder_part = parts[2]
+                motivos = []
+                code_ok = code in self.codigos_catalogo
+                nit_ok = (id_part == self.id_estandar)
+                ev_ok = (folder_part.upper() == folder_name.upper())
+
+                if not code_ok:
+                    motivos.append(f"Código '{code}' no reconocido")
                     errors.append(f"Código desconocido '{code}' en: {fname}")
-                if id_part != self.id_estandar:
-                    name_ok = False
-                    errors.append(f"NIT incorrecto '{id_part}' (esperado {self.id_estandar}) en: {fname}")
-                if folder_part.upper() != folder_name.upper():
-                    name_ok = False
-                    errors.append(f"Evento en nombre '{folder_part}' no coincide con carpeta '{folder_name}': {fname}")
-                if name_ok:
+                if not nit_ok:
+                    motivos.append(f"NIT incorrecto (tiene '{id_part}', debe ser '{self.id_estandar}')")
+                    errors.append(f"NIT incorrecto en {fname}: tiene '{id_part}', debe ser '{self.id_estandar}'")
+                if not ev_ok:
+                    motivos.append(f"Evento al final incorrecto (tiene '{folder_part}', debe ser '{folder_name}')")
+                    errors.append(f"Evento incorrecto en {fname}: tiene '{folder_part}', debe ser '{folder_name}'")
+
+                if motivos:
+                    if code_ok:
+                        codigos_mal_nombrados.add(code)
+                    expected = f"{code if code_ok else 'CODIGO'}_{self.id_estandar}_{folder_name}.pdf"
+                    corrections.append({
+                        "tipo": "RENOMBRAR",
+                        "actual": fname,
+                        "correcto": expected,
+                        "motivo": "; ".join(motivos)
+                    })
+                else:
                     encontrados.setdefault(code, []).append(fname)
 
+        # 3) Duplicados válidos
         for code, lst in encontrados.items():
             if len(lst) > 1:
                 errors.append(f"Duplicados para {code}: {', '.join(lst)}")
 
-        # Regla principal: debe haber al menos una FACTURA (FBS / FEB / FEV / FAT)
-        if not (GRUPO_FACTURA & set(encontrados.keys())):
-            errors.append("FALTA FACTURA OBLIGATORIA: debe incluir al menos uno de [FBS, FEB, FEV, FAT]")
+        # 4) Factura obligatoria
+        factura_falta = not (GRUPO_FACTURA & set(encontrados.keys()))
+        if factura_falta:
+            # Ver si existe un archivo de factura pero mal nombrado
+            factura_mal = sorted(GRUPO_FACTURA & codigos_mal_nombrados)
+            if factura_mal:
+                motivo = (
+                    f"Hay archivo(s) de factura ({', '.join(factura_mal)}) pero tienen el nombre incorrecto. "
+                    f"Al renombrarlos según el punto anterior ya cumple la factura."
+                )
+            else:
+                motivo = (
+                    f"No hay factura en {folder_name}. Agregue uno de: "
+                    f"FBS_{self.id_estandar}_{folder_name}.pdf, "
+                    f"FEB_{self.id_estandar}_{folder_name}.pdf, "
+                    f"FEV_{self.id_estandar}_{folder_name}.pdf o "
+                    f"FAT_{self.id_estandar}_{folder_name}.pdf"
+                )
+            errors.append("FALTA FACTURA OBLIGATORIA (FBS/FEB/FEV/FAT).")
+            corrections.append({
+                "tipo": "FACTURA",
+                "motivo": motivo
+            })
 
-        # Obligatorios extra configurados por el usuario (por defecto ninguno)
+        # 5) Obligatorios extra
         if self.obligatorios_extra:
             faltantes_extra = sorted(self.obligatorios_extra - set(encontrados.keys()))
             if faltantes_extra:
                 errors.append(f"FALTAN OBLIGATORIOS EXTRA: {', '.join(faltantes_extra)}")
+                for c in faltantes_extra:
+                    corrections.append({
+                        "tipo": "FACTURA",
+                        "motivo": f"Falta soporte obligatorio {c}: agregue {c}_{self.id_estandar}_{folder_name}.pdf"
+                    })
 
-        if others:
-            self.after(0, lambda o=others: self.log_msg(
-                f"   ⚠ Archivos no PDF presentes: {', '.join(o)}", "warn"))
+        # Resumen corto para la tabla
+        summary_parts = []
+        renombrar_count = sum(1 for c in corrections if c["tipo"] == "RENOMBRAR")
+        if renombrar_count:
+            summary_parts.append(f"{renombrar_count} archivo(s) por renombrar")
+        if factura_falta:
+            summary_parts.append("Falta Factura")
+        if corrupt_count:
+            summary_parts.append(f"{corrupt_count} PDF dañado(s)")
+        summary_errors = " | ".join(summary_parts) if summary_parts else "Con observaciones"
 
         return {
             "folder": folder_name,
             "ok": len(errors) == 0,
             "errors": errors,
+            "corrections": corrections,
+            "summary_errors": summary_errors,
+            "factura_falta": factura_falta,
             "pdf_count": len(pdfs),
             "corrupt_count": corrupt_count,
             "found_codes": sorted(encontrados.keys()),
-            "missing_codes": [] if (GRUPO_FACTURA & set(encontrados.keys())) else ["FACTURA (FBS/FEB/FEV/FAT)"],
             "others": others,
         }
 
@@ -829,23 +1018,6 @@ class PDFValidatorApp(ctk.CTk):
 
         return (len(errors) == 0), errors
 
-    def _on_tree_select(self, _event):
-        sel = self.tree.selection()
-        if not sel:
-            return
-        folder = self.tree.item(sel[0], "values")[0]
-        res = next((r for r in self.audit_results if r["folder"] == folder), None)
-        if not res:
-            return
-        self.log_msg("─" * 50, "sub")
-        self.log_msg(f"DETALLE DE {res['folder']}:", "info")
-        self.log_msg(f"  Códigos encontrados: {', '.join(res['found_codes']) or 'Ninguno'}", "sub")
-        if res["errors"]:
-            for e in res["errors"]:
-                self.log_msg(f"  • {e}", "error")
-        else:
-            self.log_msg("  Sin observaciones. Carpeta conforme.", "ok")
-
     def _do_compress(self, zip_path):
         folder = os.path.normpath(self.selected_folder)
         folder_name = os.path.basename(folder)
@@ -861,7 +1033,7 @@ class PDFValidatorApp(ctk.CTk):
             return
 
         total = len(files)
-        self.after(0, lambda: self.log_msg("═" * 68, "info"))
+        self.after(0, lambda: self.log_msg("═" * 72, "info"))
         self.after(0, lambda: self.log_msg(f"EMPAQUETANDO ZIP ({total} archivos) → {zip_path}", "info"))
 
         try:
@@ -883,7 +1055,7 @@ class PDFValidatorApp(ctk.CTk):
 
     def export_report(self):
         if not self.audit_results:
-            messagebox.showwarning("Reporte", "Primero debe ejecutar una validación para generar el reporte.")
+            messagebox.showwarning("Reporte", "Primero debe ejecutar una validación.")
             return
 
         ts = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -897,40 +1069,37 @@ class PDFValidatorApp(ctk.CTk):
         try:
             with open(csv_path, "w", newline="", encoding="utf-8-sig") as f:
                 w = csv.writer(f, delimiter=";")
-                w.writerow(["Carpeta", "Estado", "PDFs", "Corruptos", "Encontrados", "Faltantes", "Observaciones"])
+                w.writerow(["Carpeta", "Estado", "PDFs", "Factura", "Problemas", "Correcciones"])
                 for r in self.audit_results:
+                    corr_txt = " || ".join(
+                        f"{c['tipo']}: {c.get('actual','')} -> {c.get('correcto','')} ({c.get('motivo','')})"
+                        for c in r["corrections"]
+                    )
                     w.writerow([
                         r["folder"],
                         "OK" if r["ok"] else "ERROR",
                         r["pdf_count"],
-                        r["corrupt_count"],
-                        ", ".join(r["found_codes"]),
-                        ", ".join(r["missing_codes"]),
-                        " | ".join(r["errors"])
+                        "FALTA" if r["factura_falta"] else "OK",
+                        r["summary_errors"],
+                        corr_txt
                     ])
 
             with open(txt_path, "w", encoding="utf-8") as f:
-                f.write("REPORTE DE AUDITORÍA DOCUMENTAL\n")
-                f.write("=" * 70 + "\n")
+                f.write("REPORTE DE AUDITORÍA + PLAN DE CORRECCIÓN\n")
+                f.write("=" * 76 + "\n")
                 f.write(f"Fecha: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
                 f.write(f"NIT Base: {self.id_estandar}\n")
-                f.write(f"Factura obligatoria: FBS / FEB / FEV / FAT\n")
-                f.write(f"Extras obligatorios: {', '.join(sorted(self.obligatorios_extra)) or 'ninguno'}\n\n")
-                for r in self.audit_results:
-                    f.write(f"[{'OK' if r['ok'] else 'ERROR'}] {r['folder']} (PDFs: {r['pdf_count']})\n")
-                    if r["found_codes"]:
-                        f.write(f"   Encontrados: {', '.join(r['found_codes'])}\n")
-                    for e in r["errors"]:
-                        f.write(f"   - {e}\n")
-                    f.write("\n")
+                f.write("Factura obligatoria: FBS / FEB / FEV / FAT\n\n")
+                f.write(self.fix_text.get("1.0", tk.END).strip())
+                f.write("\n\n")
 
             messagebox.showinfo(
                 "Reporte Exportado",
-                f"Se guardaron los archivos:\n\n• {csv_path}\n• {txt_path}"
+                f"Se guardaron:\n\n• {csv_path}\n• {txt_path}"
             )
             self.log_msg(f"Reporte exportado en: {out_dir}", "ok")
         except Exception as e:
-            messagebox.showerror("Error", f"No se pudo exportar el reporte:\n{e}")
+            messagebox.showerror("Error", f"No se pudo exportar:\n{e}")
 
 
 def main():
