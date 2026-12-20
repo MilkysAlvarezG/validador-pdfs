@@ -2,6 +2,12 @@
 =============================================================================
  VALIDADOR ESTRUCTURAL Y COMPRESOR DE SOPORTES PDF - EDICIÓN PRO
 =============================================================================
+ Reglas principales:
+  - Estructura de nombre: CODIGO_892115010_EVXXXXXX.pdf
+  - NIT estándar fijo: 892115010
+  - Factura obligatoria: al menos uno de FBS, FEB, FEV o FAT
+  - Demás soportes (EPI, HEV, HAU, etc.): opcionales, pero si existen se validan
+=============================================================================
 """
 
 import os
@@ -49,6 +55,10 @@ FONT_UI = "Segoe UI"
 FONT_MONO = "Consolas"
 
 CATALOGO_BASE = OrderedDict([
+    ("FBS", "Factura de servicios / EPS"),
+    ("FEB", "Factura de venta / EPS"),
+    ("FEV", "Factura de venta (variante)"),
+    ("FAT", "Factura de SOAT"),
     ("FVS", "Valoración / Ficha inicial"),
     ("HAU", "Historia atención urgencias / clínica"),
     ("PDE", "Documento de egreso / pendiente"),
@@ -64,10 +74,14 @@ CATALOGO_BASE = OrderedDict([
     ("TAP", "Traslado"),
     ("TNA", "Traslado asistencial"),
     ("FMO", "Factura materiales de osteosíntesis"),
-    ("FAT", "Factura de SOAT"),
 ])
 
-OBLIGATORIOS_DEFECTO = {"FAT", "EPI", "HEV", "HAU", "FVS", "PDE"}
+# Grupo de factura: debe existir AL MENOS UNO de estos códigos
+GRUPO_FACTURA = {"FBS", "FEB", "FEV", "FAT"}
+
+# Obligatorios individuales extra (por defecto ninguno; la factura va en el grupo)
+OBLIGATORIOS_EXTRA_DEFECTO = set()
+
 ID_ESTANDAR_DEFECTO = "892115010"
 PATRON_CARPETA_EVENTO = re.compile(r"^EV\d+$", re.IGNORECASE)
 
@@ -87,7 +101,7 @@ class PDFValidatorApp(ctk.CTk):
         self.is_running = False
         self.audit_results = []
         self.codigos_catalogo = dict(CATALOGO_BASE)
-        self.obligatorios = set(OBLIGATORIOS_DEFECTO)
+        self.obligatorios_extra = set(OBLIGATORIOS_EXTRA_DEFECTO)
         self.id_estandar = ID_ESTANDAR_DEFECTO
 
         self._setup_treeview_style()
@@ -127,14 +141,14 @@ class PDFValidatorApp(ctk.CTk):
 
     def _build_layout(self):
         self.grid_columnconfigure(0, weight=1)
-        self.grid_rowconfigure(4, weight=1)  # la zona de trabajo es la que crece
+        self.grid_rowconfigure(4, weight=1)
 
-        self._build_header()         # fila 0
-        self._build_top_controls()   # fila 1
-        self._build_kpi_cards()      # fila 2
-        self._build_action_buttons() # fila 3
-        self._build_main_workspace() # fila 4 (expande)
-        self._build_footer()         # fila 5
+        self._build_header()
+        self._build_top_controls()
+        self._build_kpi_cards()
+        self._build_action_buttons()
+        self._build_main_workspace()
+        self._build_footer()
 
     def _build_header(self):
         header = ctk.CTkFrame(self, fg_color=COLORS["bg_card"], corner_radius=0, height=68)
@@ -156,7 +170,7 @@ class PDFValidatorApp(ctk.CTk):
         ).pack(anchor="w")
         ctk.CTkLabel(
             title_box,
-            text="Auditoría estructural de carpetas EV  •  Integridad PDF  •  Empaquetado ZIP",
+            text="Auditoría estructural de carpetas EV  •  Factura obligatoria (FBS/FEB/FEV/FAT)  •  Integridad PDF  •  ZIP",
             font=(FONT_UI, 11), text_color=COLORS["text_sub"]
         ).pack(anchor="w")
 
@@ -394,8 +408,10 @@ class PDFValidatorApp(ctk.CTk):
         ).grid(row=0, column=1, sticky="e")
 
     def _update_rules_badge(self):
-        obl = ", ".join(sorted(self.obligatorios))
-        self.rules_badge_var.set(f"ID Base: {self.id_estandar}  |  Obligatorios ({len(self.obligatorios)}): {obl}")
+        extras = ", ".join(sorted(self.obligatorios_extra)) if self.obligatorios_extra else "solo factura"
+        self.rules_badge_var.set(
+            f"NIT: {self.id_estandar} | Obligatorio: Factura ({'/'.join(sorted(GRUPO_FACTURA))}) | Extras: {extras}"
+        )
 
     def log_msg(self, msg, tag="sub"):
         ts = datetime.now().strftime("%H:%M:%S")
@@ -458,7 +474,7 @@ class PDFValidatorApp(ctk.CTk):
             return
         dlg = ctk.CTkToplevel(self)
         dlg.title("Configuración de Reglas de Auditoría")
-        dlg.geometry("620x560")
+        dlg.geometry("640x600")
         dlg.configure(fg_color=COLORS["bg_app"])
         dlg.transient(self)
         dlg.grab_set()
@@ -469,25 +485,29 @@ class PDFValidatorApp(ctk.CTk):
         ).pack(pady=(16, 4), padx=20, anchor="w")
 
         ctk.CTkLabel(
-            dlg, text="ID estándar esperado en el nombre de los PDFs:",
+            dlg, text="NIT estándar esperado en el nombre de los PDFs:",
             font=(FONT_UI, 11), text_color=COLORS["text_sub"]
         ).pack(padx=20, anchor="w")
 
         id_entry = ctk.CTkEntry(dlg, font=(FONT_UI, 12), height=34)
         id_entry.insert(0, self.id_estandar)
-        id_entry.pack(fill="x", padx=20, pady=(4, 12))
+        id_entry.pack(fill="x", padx=20, pady=(4, 10))
 
         ctk.CTkLabel(
-            dlg, text="Marque los códigos OBLIGATORIOS en cada carpeta EV:",
-            font=(FONT_UI, 11), text_color=COLORS["text_sub"]
-        ).pack(padx=20, anchor="w")
+            dlg,
+            text="Obligatorio siempre: FACTURA (al menos uno de FBS, FEB, FEV, FAT).\n"
+                 "Marque abajo si además desea exigir algún soporte extra:",
+            font=(FONT_UI, 11), text_color=COLORS["accent"], justify="left"
+        ).pack(padx=20, anchor="w", pady=(0, 6))
 
         scroll = ctk.CTkScrollableFrame(dlg, fg_color=COLORS["bg_card"], corner_radius=10)
-        scroll.pack(fill="both", expand=True, padx=20, pady=(6, 12))
+        scroll.pack(fill="both", expand=True, padx=20, pady=(4, 12))
 
         check_vars = {}
         for code, desc in self.codigos_catalogo.items():
-            var = tk.BooleanVar(value=(code in self.obligatorios))
+            if code in GRUPO_FACTURA:
+                continue  # la factura ya es obligatoria por grupo
+            var = tk.BooleanVar(value=(code in self.obligatorios_extra))
             check_vars[code] = var
             row = ctk.CTkFrame(scroll, fg_color="transparent")
             row.pack(fill="x", pady=3, padx=6)
@@ -499,16 +519,16 @@ class PDFValidatorApp(ctk.CTk):
         def save_rules():
             new_id = id_entry.get().strip()
             if not new_id:
-                messagebox.showwarning("Aviso", "El ID estándar no puede estar vacío.", parent=dlg)
-                return
-            nuevos_oblig = {c for c, v in check_vars.items() if v.get()}
-            if not nuevos_oblig:
-                messagebox.showwarning("Aviso", "Debe seleccionar al menos un documento obligatorio.", parent=dlg)
+                messagebox.showwarning("Aviso", "El NIT estándar no puede estar vacío.", parent=dlg)
                 return
             self.id_estandar = new_id
-            self.obligatorios = nuevos_oblig
+            self.obligatorios_extra = {c for c, v in check_vars.items() if v.get()}
             self._update_rules_badge()
-            self.log_msg(f"Reglas actualizadas → ID: {self.id_estandar} | Obligatorios: {', '.join(sorted(self.obligatorios))}", "info")
+            self.log_msg(
+                f"Reglas actualizadas → NIT: {self.id_estandar} | Factura obligatoria (FBS/FEB/FEV/FAT) | "
+                f"Extras: {', '.join(sorted(self.obligatorios_extra)) or 'ninguno'}",
+                "info"
+            )
             dlg.destroy()
 
         btn_row = ctk.CTkFrame(dlg, fg_color="transparent")
@@ -578,7 +598,7 @@ class PDFValidatorApp(ctk.CTk):
                     def ask():
                         proceed[0] = messagebox.askyesno(
                             "Hallazgos detectados",
-                            "Se encontraron carpetas con soportes faltantes o PDFs con errores.\n\n"
+                            "Se encontraron carpetas sin factura o con errores en nombres/PDFs.\n\n"
                             "¿Desea comprimir la carpeta en ZIP de todas formas?"
                         )
                         done.set()
@@ -618,7 +638,10 @@ class PDFValidatorApp(ctk.CTk):
         self.after(0, lambda: self.log_msg("═" * 68, "info"))
         self.after(0, lambda: self.log_msg(f"INICIO DE AUDITORÍA ESTRUCTURAL → {root_folder}", "info"))
         self.after(0, lambda: self.log_msg(
-            f"Reglas activas: ID={self.id_estandar} | Obligatorios={', '.join(sorted(self.obligatorios))}", "sub"))
+            f"Reglas: NIT={self.id_estandar} | Factura obligatoria (FBS/FEB/FEV/FAT) | "
+            f"Extras={', '.join(sorted(self.obligatorios_extra)) or 'ninguno'}",
+            "sub"
+        ))
         self.after(0, lambda: self.log_msg("═" * 68, "info"))
 
         if not event_folders:
@@ -647,9 +670,9 @@ class PDFValidatorApp(ctk.CTk):
             if result["ok"]:
                 ok_folders += 1
                 self.after(0, lambda r=result: self.log_msg(
-                    f"   ✔ {r['folder']}: Estructura completa y PDFs válidos ({r['pdf_count']} PDFs).", "ok"))
+                    f"   ✔ {r['folder']}: Válida. Factura OK y PDFs correctos ({r['pdf_count']} PDFs).", "ok"))
                 self.after(0, lambda r=result: self.tree.insert(
-                    "", "end", values=(r["folder"], "✔ OK", r["pdf_count"], "Estructura completa"), tags=("ok",)))
+                    "", "end", values=(r["folder"], "✔ OK", r["pdf_count"], "Factura y estructura OK"), tags=("ok",)))
             else:
                 bad_folders += 1
                 for err in result["errors"]:
@@ -708,7 +731,7 @@ class PDFValidatorApp(ctk.CTk):
                     errors.append(f"Código desconocido '{code}' en: {fname}")
                 if id_part != self.id_estandar:
                     name_ok = False
-                    errors.append(f"ID incorrecto '{id_part}' (esperado {self.id_estandar}) en: {fname}")
+                    errors.append(f"NIT incorrecto '{id_part}' (esperado {self.id_estandar}) en: {fname}")
                 if folder_part.upper() != folder_name.upper():
                     name_ok = False
                     errors.append(f"Evento en nombre '{folder_part}' no coincide con carpeta '{folder_name}': {fname}")
@@ -719,9 +742,15 @@ class PDFValidatorApp(ctk.CTk):
             if len(lst) > 1:
                 errors.append(f"Duplicados para {code}: {', '.join(lst)}")
 
-        faltantes = sorted(self.obligatorios - set(encontrados.keys()))
-        if faltantes:
-            errors.append(f"FALTAN SOPORTES OBLIGATORIOS: {', '.join(faltantes)}")
+        # Regla principal: debe haber al menos una FACTURA (FBS / FEB / FEV / FAT)
+        if not (GRUPO_FACTURA & set(encontrados.keys())):
+            errors.append("FALTA FACTURA OBLIGATORIA: debe incluir al menos uno de [FBS, FEB, FEV, FAT]")
+
+        # Obligatorios extra configurados por el usuario (por defecto ninguno)
+        if self.obligatorios_extra:
+            faltantes_extra = sorted(self.obligatorios_extra - set(encontrados.keys()))
+            if faltantes_extra:
+                errors.append(f"FALTAN OBLIGATORIOS EXTRA: {', '.join(faltantes_extra)}")
 
         if others:
             self.after(0, lambda o=others: self.log_msg(
@@ -734,7 +763,7 @@ class PDFValidatorApp(ctk.CTk):
             "pdf_count": len(pdfs),
             "corrupt_count": corrupt_count,
             "found_codes": sorted(encontrados.keys()),
-            "missing_codes": faltantes,
+            "missing_codes": [] if (GRUPO_FACTURA & set(encontrados.keys())) else ["FACTURA (FBS/FEB/FEV/FAT)"],
             "others": others,
         }
 
@@ -811,8 +840,6 @@ class PDFValidatorApp(ctk.CTk):
         self.log_msg("─" * 50, "sub")
         self.log_msg(f"DETALLE DE {res['folder']}:", "info")
         self.log_msg(f"  Códigos encontrados: {', '.join(res['found_codes']) or 'Ninguno'}", "sub")
-        if res["missing_codes"]:
-            self.log_msg(f"  Faltantes: {', '.join(res['missing_codes'])}", "error")
         if res["errors"]:
             for e in res["errors"]:
                 self.log_msg(f"  • {e}", "error")
@@ -886,14 +913,13 @@ class PDFValidatorApp(ctk.CTk):
                 f.write("REPORTE DE AUDITORÍA DOCUMENTAL\n")
                 f.write("=" * 70 + "\n")
                 f.write(f"Fecha: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
-                f.write(f"ID Base: {self.id_estandar}\n")
-                f.write(f"Obligatorios: {', '.join(sorted(self.obligatorios))}\n\n")
+                f.write(f"NIT Base: {self.id_estandar}\n")
+                f.write(f"Factura obligatoria: FBS / FEB / FEV / FAT\n")
+                f.write(f"Extras obligatorios: {', '.join(sorted(self.obligatorios_extra)) or 'ninguno'}\n\n")
                 for r in self.audit_results:
                     f.write(f"[{'OK' if r['ok'] else 'ERROR'}] {r['folder']} (PDFs: {r['pdf_count']})\n")
                     if r["found_codes"]:
                         f.write(f"   Encontrados: {', '.join(r['found_codes'])}\n")
-                    if r["missing_codes"]:
-                        f.write(f"   Faltantes:   {', '.join(r['missing_codes'])}\n")
                     for e in r["errors"]:
                         f.write(f"   - {e}\n")
                     f.write("\n")
