@@ -1,13 +1,14 @@
 """
 =============================================================================
- VALIDADOR DOCUMENTAL DE SOPORTES PDF - ESTRUCTURA FINAL EPS
+ VALIDADOR DOCUMENTAL DE SOPORTES PDF - EPS (CON ZIP PARA RADICACIÓN)
 =============================================================================
- - Estructura exacta: CODIGO_892115010_EV123456.pdf
- - 15 prefijos oficiales (FVS, HAU, PDE, HEV, EPI, HAM, PDX, DQX,
-   RAN, CRC, OPF, TAP, TNA, FMO, FAT).
- - Selección múltiple de soportes obligatorios (al menos 1; por defecto FVS).
- - Limpieza automática de # y - en rutas/carpetas.
- - ZIP automático al lado de las carpetas EV (sin diálogo de destino).
+ - Estructura de validación: CODIGO_892115010_EV123456.pdf
+ - Catálogo oficial sin FBS/FEB, incluye FVS y FEV.
+ - Botón "🔄 FVS→FEV" para renombrar FVS a FEV en todas las carpetas EV.
+ - ZIP automático junto a las carpetas EV:
+     * Nombre del ZIP: 892115010_EVxxxxxx.zip (o EVxxxxxx.zip)
+     * Carpeta interna: EVxxxxxx
+     * Factura interna: EVxxxxxx.pdf (renombrada automáticamente desde FVS/FEV)
 =============================================================================
 """
 
@@ -33,10 +34,11 @@ except ImportError:
         PDF_ENGINE = None
 
 # =========================================================================
-# CATÁLOGO OFICIAL (15 PREFIJOS EXACTOS DE LA TABLA)
+# CATÁLOGO OFICIAL (SIN FBS / FEB; INCLUYE FVS Y FEV)
 # =========================================================================
 CATALOGO = OrderedDict([
     ("FVS", "Factura"),
+    ("FEV", "Factura de venta (variante)"),
     ("HAU", "Anexo de urgencias (informe inicial de atención de urgencias)"),
     ("PDE", "Autorizaciones / Anexos / Correos / Doc. identidad / Remisiones"),
     ("HEV", "Evolución / Historia clínica"),
@@ -53,7 +55,7 @@ CATALOGO = OrderedDict([
     ("FAT", "Factura de SOAT"),
 ])
 
-CODIGOS_FACTURA = {"FVS", "FAT"}
+CODIGOS_FACTURA = {"FVS", "FEV", "FAT"}
 NIT_DEFECTO = "892115010"
 
 
@@ -77,14 +79,14 @@ class ValidadorApp:
     def __init__(self, root):
         self.root = root
         self.root.title("Validador de Soportes PDF - EPS")
-        self.root.geometry("1040x650")
-        self.root.minsize(700, 490)
+        self.root.geometry("1060x660")
+        self.root.minsize(720, 500)
         self.root.configure(bg="#0B2545")
 
         self.is_running = False
         self.selected_folder = ""
         self.results = []
-        self.mandatory_set = {"FVS"}  # Por defecto Factura (FVS)
+        self.mandatory_set = {"FVS"}
 
         self._build_ui()
         self._bind_shortcuts()
@@ -93,7 +95,7 @@ class ValidadorApp:
         top = tk.Frame(self.root, bg="#005A9C", pady=4)
         top.pack(fill="x")
 
-        # Fila 1
+        # Fila 1: Ruta + botones
         row1 = tk.Frame(top, bg="#005A9C")
         row1.pack(fill="x", padx=8, pady=(1, 3))
 
@@ -122,6 +124,13 @@ class ValidadorApp:
         )
         self.btn_validate.pack(side="left", padx=2)
 
+        self.btn_rename = tk.Button(
+            row1, text="🔄 FVS→FEV", bg="#F59E0B", fg="#000000",
+            activebackground="#D97706", activeforeground="#000000",
+            command=self.run_rename_fvs_to_fev, **btn_style
+        )
+        self.btn_rename.pack(side="left", padx=2)
+
         self.btn_zip = tk.Button(
             row1, text="📦 ZIP", bg="#2563EB", fg="white",
             activebackground="#1D4ED8", activeforeground="white",
@@ -129,7 +138,7 @@ class ValidadorApp:
         )
         self.btn_zip.pack(side="left", padx=2)
 
-        # Fila 2
+        # Fila 2: Obligatorios + NIT + lote
         row2 = tk.Frame(top, bg="#005A9C")
         row2.pack(fill="x", padx=8, pady=(0, 2))
 
@@ -191,7 +200,7 @@ class ValidadorApp:
         )
         self.combo_zip_mode.pack(side="left", padx=(0, 10))
 
-        tk.Label(row3, text="(ZIP automático junto a las carpetas EV)",
+        tk.Label(row3, text="(Dentro del ZIP: carpeta EVxxxx y factura EVxxxx.pdf)",
                  bg="#005A9C", fg="#BAE6FD", font=("Segoe UI", 8)).pack(side="right")
 
         # Progreso
@@ -206,7 +215,7 @@ class ValidadorApp:
         main.pack(fill="both", expand=True, padx=4, pady=(1, 3))
 
         left_frame = tk.LabelFrame(
-            main, text=" ✅ SOPORTES CORRECTOS (OK) ",
+            main, text=" ✅ SOPORTES CORRECTOS / PROCESO OK ",
             bg="#000000", fg="#34D399", font=("Segoe UI", 9, "bold"),
             bd=2, relief="groove"
         )
@@ -365,6 +374,7 @@ class ValidadorApp:
         st = "normal" if enabled else "disabled"
         self.btn_validate.configure(state=st)
         self.btn_zip.configure(state=st)
+        self.btn_rename.configure(state=st)
         self.btn_mandatory.configure(state=st)
         self.combo_zip_name.configure(state="readonly" if enabled else "disabled")
         self.combo_zip_mode.configure(state="readonly" if enabled else "disabled")
@@ -420,6 +430,31 @@ class ValidadorApp:
         self.status_var.set("Validando...")
         threading.Thread(target=self._worker_validate, args=(path,), daemon=True).start()
 
+    def run_rename_fvs_to_fev(self):
+        if self.is_running:
+            return
+        path = self._resolve_path(self.path_var.get())
+        if not path or not os.path.isdir(path):
+            messagebox.showwarning("Atención", "Pega o selecciona primero una carpeta válida.")
+            return
+
+        if not messagebox.askyesno(
+            "Renombrar FVS a FEV",
+            "Se renombrarán en todas las carpetas EV los archivos:\n\n"
+            "FVS_892115010_EVxxxxxx.pdf  →  FEV_892115010_EVxxxxxx.pdf\n\n"
+            "¿Desea continuar?"
+        ):
+            return
+
+        self.path_var.set(path)
+        self.selected_folder = path
+        self._clear_panels()
+        self.progress["value"] = 0
+        self.set_buttons(False)
+        self.is_running = True
+        self.status_var.set("Renombrando FVS → FEV...")
+        threading.Thread(target=self._worker_rename_fvs_fev, args=(path,), daemon=True).start()
+
     def run_zip(self):
         if self.is_running:
             return
@@ -454,6 +489,14 @@ class ValidadorApp:
         finally:
             self.root.after(0, lambda: self._finish())
 
+    def _worker_rename_fvs_fev(self, root_path):
+        try:
+            self._do_rename_fvs_fev(root_path)
+        except Exception as e:
+            self.root.after(0, lambda e=e: self._append_err(f"❌ Error renombrando: {e}", "err"))
+        finally:
+            self.root.after(0, lambda: self._finish())
+
     def _finish(self):
         self.is_running = False
         self.set_buttons(True)
@@ -483,6 +526,77 @@ class ValidadorApp:
                     evs_map[os.path.join(r, d)] = ev
         return sorted([(p, ev) for p, ev in evs_map.items()], key=lambda x: x[1].upper())
 
+    # ---------------------------------------------------------------------
+    # RENOMBRAR FVS -> FEV EN TODAS LAS CARPETAS EV
+    # ---------------------------------------------------------------------
+    def _do_rename_fvs_fev(self, root_path):
+        ev_folders = self._find_ev_folders(root_path)
+        if not ev_folders:
+            self.root.after(0, lambda: self._append_err(
+                f"❌ No se encontraron carpetas EV dentro de: {root_path}", "err"))
+            return
+
+        total = len(ev_folders)
+        self.root.after(0, lambda: self.progress.configure(maximum=total, value=0))
+
+        renombrados = 0
+        omitidos = 0
+        no_encontrados = 0
+
+        for idx, (folder, ev_canonico) in enumerate(ev_folders, 1):
+            try:
+                files = sorted([f for f in os.listdir(folder)
+                                if f.lower().endswith(".pdf")])
+            except OSError as e:
+                omitidos += 1
+                self.root.after(0, lambda fn=ev_canonico, e=e:
+                                self._append_err(f"❌ Sin acceso a '{fn}': {e}", "err"))
+                continue
+
+            fvs_files = [f for f in files if f.upper().startswith("FVS_")]
+            if not fvs_files:
+                no_encontrados += 1
+            else:
+                for fname in fvs_files:
+                    new_name = re.sub(r'^FVS_', 'FEV_', fname, flags=re.IGNORECASE)
+                    old_p = os.path.join(folder, fname)
+                    new_p = os.path.join(folder, new_name)
+                    if os.path.exists(new_p):
+                        omitidos += 1
+                        self.root.after(0, lambda fn=ev_canonico, o=fname, n=new_name:
+                                        self._append_err(
+                                            f"⚠ Omitido en {fn}: ya existe {n} (no se reemplazó {o})", "warn"))
+                        continue
+                    try:
+                        os.rename(old_p, new_p)
+                        renombrados += 1
+                        self.root.after(0, lambda fn=ev_canonico, o=fname, n=new_name:
+                                        self._append_ok(f"🔄 {fn}: {o}  →  {n}"))
+                    except Exception as e:
+                        omitidos += 1
+                        self.root.after(0, lambda fn=ev_canonico, o=fname, e=e:
+                                        self._append_err(f"❌ No se pudo renombrar {fn}/{o}: {e}", "err"))
+
+            self.root.after(0, lambda v=idx: self.progress.configure(value=v))
+
+        # Si el obligatorio actual era solo FVS, cambiar automáticamente a FEV
+        if self.mandatory_set == {"FVS"} and renombrados > 0:
+            self.mandatory_set = {"FEV"}
+            self.root.after(0, self._update_mandatory_button)
+
+        self.root.after(0, lambda: self._append_err(
+            f"\n{'=' * 56}\nRENOMBRADO FVS→FEV: {renombrados} hecho(s) | {omitidos} omitido(s) | "
+            f"{no_encontrados} carpeta(s) sin FVS\n{'=' * 56}", "header"))
+        self.root.after(0, lambda: messagebox.showinfo(
+            "FVS → FEV",
+            f"Renombrados: {renombrados}\nOmitidos/conflictos: {omitidos}\n"
+            f"Carpetas sin FVS: {no_encontrados}"))
+        self.root.after(0, lambda: self.status_var.set(
+            f"FVS→FEV terminado: {renombrados} renombrado(s)."))
+
+    # ---------------------------------------------------------------------
+    # VALIDACIÓN
+    # ---------------------------------------------------------------------
     def _do_validate(self, root_path):
         nit = self.nit_var.get().strip()
         mandatory_set = set(self.mandatory_set)
@@ -657,6 +771,9 @@ class ValidadorApp:
             errs.append(f"Error al parsear: {e}")
         return (len(errs) == 0), errs
 
+    # ---------------------------------------------------------------------
+    # COMPRESIÓN ZIP (CON FACTURA INTERNA RENOMBRADA A EVxxxxxx.pdf)
+    # ---------------------------------------------------------------------
     def _do_zip(self, root_path, opts):
         nit = self.nit_var.get().strip() or NIT_DEFECTO
         ev_folders = self._find_ev_folders(root_path)
@@ -673,14 +790,22 @@ class ValidadorApp:
             folder = os.path.normpath(root_path)
             orig = os.path.basename(folder) or "soportes"
             new_name = limpiar_nombre_carpeta(orig) or "soportes"
-            tasks.append({"new_name": new_name, "files": self._collect_files_for_zip(folder)})
+            tasks.append({
+                "new_name": new_name,
+                "ev_canonico": new_name,
+                "files": self._collect_files_for_zip(folder, ev_canonico=new_name)
+            })
         else:
             for folder, ev_canonico in ev_folders:
                 if opts["name_mode"] == "EV":
                     new_name = ev_canonico
                 else:
                     new_name = f"{nit}_{ev_canonico}"
-                tasks.append({"new_name": new_name, "files": self._collect_files_for_zip(folder)})
+                tasks.append({
+                    "new_name": new_name,          # Nombre del archivo .zip
+                    "ev_canonico": ev_canonico,    # Nombre de la carpeta DENTRO del zip
+                    "files": self._collect_files_for_zip(folder, ev_canonico=ev_canonico)
+                })
 
         total_files = sum(len(t["files"]) for t in tasks)
         if total_files == 0:
@@ -692,16 +817,17 @@ class ValidadorApp:
             done_files = 0
             creados = 0
             for task in tasks:
-                new_name = task["new_name"]
-                zip_path = os.path.join(out_dir, f"{new_name}.zip")
+                zip_base = task["new_name"]        # 892115010_EV657357
+                inner_dir = task["ev_canonico"]    # EV657357 (carpeta interna)
+                zip_path = os.path.join(out_dir, f"{zip_base}.zip")
                 try:
                     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
                         for full, rel in task["files"]:
-                            arcname = f"{new_name}/{rel}".replace("\\", "/")
+                            arcname = f"{inner_dir}/{rel}".replace("\\", "/")
                             zf.write(full, arcname=arcname)
                             done_files += 1
                             self.root.after(0, lambda v=done_files: self.progress.configure(value=v))
-                            self.root.after(0, lambda fn=new_name, n=done_files, t=total_files:
+                            self.root.after(0, lambda fn=inner_dir, n=done_files, t=total_files:
                                             self.status_var.set(f"Comprimiendo {fn} ({n}/{t})..."))
                     mb = os.path.getsize(zip_path) / (1024 * 1024)
                     creados += 1
@@ -724,13 +850,13 @@ class ValidadorApp:
             try:
                 with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
                     for task in tasks:
-                        new_name = task["new_name"]
+                        inner_dir = task["ev_canonico"]
                         for full, rel in task["files"]:
-                            arcname = f"{new_name}/{rel}".replace("\\", "/")
+                            arcname = f"{inner_dir}/{rel}".replace("\\", "/")
                             zf.write(full, arcname=arcname)
                             done_files += 1
                             self.root.after(0, lambda v=done_files: self.progress.configure(value=v))
-                            self.root.after(0, lambda fn=new_name, n=done_files, t=total_files:
+                            self.root.after(0, lambda fn=inner_dir, n=done_files, t=total_files:
                                             self.status_var.set(f"Comprimiendo {fn} ({n}/{t})..."))
                 mb = os.path.getsize(zip_path) / (1024 * 1024)
                 self.root.after(0, lambda: self._append_ok(f"📦 ZIP creado: {zip_path} ({mb:.2f} MB)"))
@@ -740,8 +866,14 @@ class ValidadorApp:
             except Exception as e:
                 self.root.after(0, lambda e=e: self._append_err(f"❌ Error al crear ZIP: {e}", "err"))
 
-    def _collect_files_for_zip(self, folder):
-        files = []
+    def _collect_files_for_zip(self, folder, ev_canonico):
+        """
+        Recolecta archivos de una carpeta EV.
+        - Excluye .zip.
+        - La factura (FVS_... o FEV_...) se mapea dentro del ZIP como 'EVxxxxxx.pdf'.
+        - Los demás PDFs conservan su nombre original.
+        """
+        raw_files = []
         folder = os.path.normpath(folder)
         for r, _dirs, fns in os.walk(folder):
             rel_dir = os.path.relpath(r, folder)
@@ -755,8 +887,27 @@ class ValidadorApp:
                     parts = rel_dir.split(os.sep)
                     rel_clean = os.path.join(*[limpiar_nombre_carpeta(p) or p for p in parts])
                 arc_rel = os.path.join(rel_clean, fn) if rel_clean else fn
-                files.append((full, arc_rel))
-        return files
+                raw_files.append((full, arc_rel, fn))
+
+        # Determinar cuál archivo es la factura (FVS o FEV)
+        factura_fn = None
+        for priority_prefix in ("FVS_", "FEV_"):
+            for _, _, fn in raw_files:
+                if fn.upper().startswith(priority_prefix):
+                    factura_fn = fn
+                    break
+            if factura_fn:
+                break
+
+        result = []
+        for full, rel, fn in raw_files:
+            if fn == factura_fn:
+                # Renombrar la factura interna a EVxxxxxx.pdf dentro del ZIP
+                new_rel = f"{ev_canonico}.pdf"
+                result.append((full, new_rel))
+            else:
+                result.append((full, rel))
+        return result
 
     def export_report(self):
         if not self.results:
