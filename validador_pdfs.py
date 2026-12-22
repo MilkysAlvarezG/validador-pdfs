@@ -1,14 +1,15 @@
 """
 =============================================================================
- VALIDADOR DOCUMENTAL DE SOPORTES PDF - EPS (CON ZIP PARA RADICACIÓN)
+ VALIDADOR DOCUMENTAL DE SOPORTES PDF - EPS (ZIP PLANO POR EVENTO)
 =============================================================================
  - Estructura de validación: CODIGO_892115010_EV123456.pdf
- - Catálogo oficial sin FBS/FEB, incluye FVS y FEV.
+ - Catálogo oficial sin FBS/FEB; incluye FVS y FEV.
  - Botón "🔄 FVS→FEV" para renombrar FVS a FEV en todas las carpetas EV.
  - ZIP automático junto a las carpetas EV:
      * Nombre del ZIP: 892115010_EVxxxxxx.zip (o EVxxxxxx.zip)
-     * Carpeta interna: EVxxxxxx
-     * Factura interna: EVxxxxxx.pdf (renombrada automáticamente desde FVS/FEV)
+     * Modo "Un ZIP por cada EV": los PDFs van DIRECTOS en la raíz del ZIP
+       (sin carpeta EVxxxxxx adentro).
+     * Factura interna: EVxxxxxx.pdf
 =============================================================================
 """
 
@@ -200,7 +201,7 @@ class ValidadorApp:
         )
         self.combo_zip_mode.pack(side="left", padx=(0, 10))
 
-        tk.Label(row3, text="(Dentro del ZIP: carpeta EVxxxx y factura EVxxxx.pdf)",
+        tk.Label(row3, text="(Un ZIP por EV: PDFs directos en la raíz del ZIP)",
                  bg="#005A9C", fg="#BAE6FD", font=("Segoe UI", 8)).pack(side="right")
 
         # Progreso
@@ -527,7 +528,7 @@ class ValidadorApp:
         return sorted([(p, ev) for p, ev in evs_map.items()], key=lambda x: x[1].upper())
 
     # ---------------------------------------------------------------------
-    # RENOMBRAR FVS -> FEV EN TODAS LAS CARPETAS EV
+    # RENOMBRAR FVS -> FEV
     # ---------------------------------------------------------------------
     def _do_rename_fvs_fev(self, root_path):
         ev_folders = self._find_ev_folders(root_path)
@@ -579,7 +580,6 @@ class ValidadorApp:
 
             self.root.after(0, lambda v=idx: self.progress.configure(value=v))
 
-        # Si el obligatorio actual era solo FVS, cambiar automáticamente a FEV
         if self.mandatory_set == {"FVS"} and renombrados > 0:
             self.mandatory_set = {"FEV"}
             self.root.after(0, self._update_mandatory_button)
@@ -772,7 +772,7 @@ class ValidadorApp:
         return (len(errs) == 0), errs
 
     # ---------------------------------------------------------------------
-    # COMPRESIÓN ZIP (CON FACTURA INTERNA RENOMBRADA A EVxxxxxx.pdf)
+    # COMPRESIÓN ZIP
     # ---------------------------------------------------------------------
     def _do_zip(self, root_path, opts):
         nit = self.nit_var.get().strip() or NIT_DEFECTO
@@ -802,8 +802,8 @@ class ValidadorApp:
                 else:
                     new_name = f"{nit}_{ev_canonico}"
                 tasks.append({
-                    "new_name": new_name,          # Nombre del archivo .zip
-                    "ev_canonico": ev_canonico,    # Nombre de la carpeta DENTRO del zip
+                    "new_name": new_name,
+                    "ev_canonico": ev_canonico,
                     "files": self._collect_files_for_zip(folder, ev_canonico=ev_canonico)
                 })
 
@@ -817,17 +817,17 @@ class ValidadorApp:
             done_files = 0
             creados = 0
             for task in tasks:
-                zip_base = task["new_name"]        # 892115010_EV657357
-                inner_dir = task["ev_canonico"]    # EV657357 (carpeta interna)
+                zip_base = task["new_name"]
                 zip_path = os.path.join(out_dir, f"{zip_base}.zip")
                 try:
                     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
                         for full, rel in task["files"]:
-                            arcname = f"{inner_dir}/{rel}".replace("\\", "/")
+                            # ---> AQUÍ: PDFs directos en la raíz del ZIP (sin carpeta EVxxxx)
+                            arcname = rel.replace("\\", "/")
                             zf.write(full, arcname=arcname)
                             done_files += 1
                             self.root.after(0, lambda v=done_files: self.progress.configure(value=v))
-                            self.root.after(0, lambda fn=inner_dir, n=done_files, t=total_files:
+                            self.root.after(0, lambda fn=zip_base, n=done_files, t=total_files:
                                             self.status_var.set(f"Comprimiendo {fn} ({n}/{t})..."))
                     mb = os.path.getsize(zip_path) / (1024 * 1024)
                     creados += 1
@@ -867,12 +867,6 @@ class ValidadorApp:
                 self.root.after(0, lambda e=e: self._append_err(f"❌ Error al crear ZIP: {e}", "err"))
 
     def _collect_files_for_zip(self, folder, ev_canonico):
-        """
-        Recolecta archivos de una carpeta EV.
-        - Excluye .zip.
-        - La factura (FVS_... o FEV_...) se mapea dentro del ZIP como 'EVxxxxxx.pdf'.
-        - Los demás PDFs conservan su nombre original.
-        """
         raw_files = []
         folder = os.path.normpath(folder)
         for r, _dirs, fns in os.walk(folder):
@@ -889,7 +883,6 @@ class ValidadorApp:
                 arc_rel = os.path.join(rel_clean, fn) if rel_clean else fn
                 raw_files.append((full, arc_rel, fn))
 
-        # Determinar cuál archivo es la factura (FVS o FEV)
         factura_fn = None
         for priority_prefix in ("FVS_", "FEV_"):
             for _, _, fn in raw_files:
@@ -902,7 +895,6 @@ class ValidadorApp:
         result = []
         for full, rel, fn in raw_files:
             if fn == factura_fn:
-                # Renombrar la factura interna a EVxxxxxx.pdf dentro del ZIP
                 new_rel = f"{ev_canonico}.pdf"
                 result.append((full, new_rel))
             else:
