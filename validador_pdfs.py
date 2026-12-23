@@ -1,15 +1,11 @@
 """
 =============================================================================
- VALIDADOR DOCUMENTAL DE SOPORTES PDF - EPS (ZIP PLANO POR EVENTO)
-=============================================================================
- - Estructura de validación: CODIGO_892115010_EV123456.pdf
- - Catálogo oficial sin FBS/FEB; incluye FVS y FEV.
- - Botón "🔄 FVS→FEV" para renombrar FVS a FEV en todas las carpetas EV.
- - ZIP automático junto a las carpetas EV:
-     * Nombre del ZIP: 892115010_EVxxxxxx.zip (o EVxxxxxx.zip)
-     * Modo "Un ZIP por cada EV": los PDFs van DIRECTOS en la raíz del ZIP
-       (sin carpeta EVxxxxxx adentro).
-     * Factura interna: EVxxxxxx.pdf
+ VALIDADOR DOCUMENTAL DE SOPORTES PDF - EPS
+ - Validación estricta: CODIGO_892115010_EV123456.pdf (mayúsculas exactas)
+ - Autocorrección automática de nombres al validar (NIT, EV, mayúsculas)
+ - Limpieza de caracteres - + # en carpetas/rutas
+ - Catálogo oficial sin FBS/FEB; incluye FVS y FEV
+ - Botón FVS→FEV y ZIP plano por cada EV
 =============================================================================
 """
 
@@ -34,9 +30,6 @@ except ImportError:
         PdfReader = None
         PDF_ENGINE = None
 
-# =========================================================================
-# CATÁLOGO OFICIAL (SIN FBS / FEB; INCLUYE FVS Y FEV)
-# =========================================================================
 CATALOGO = OrderedDict([
     ("FVS", "Factura"),
     ("FEV", "Factura de venta (variante)"),
@@ -61,15 +54,17 @@ NIT_DEFECTO = "892115010"
 
 
 def extraer_ev_canonico(nombre):
+    """Extrae EV + dígitos ignorando - + # espacios."""
     if not nombre:
         return None
-    m = re.search(r"EV[\s\-_#]*(\d+)", nombre, re.IGNORECASE)
+    m = re.search(r"EV[\s\-_#\+]*(\d+)", nombre, re.IGNORECASE)
     if m:
         return "EV" + m.group(1)
     return None
 
 
 def limpiar_nombre_carpeta(nombre):
+    """Deja solo letras, números, _ y . (quita - + # espacios)."""
     if not nombre:
         return ""
     limpio = re.sub(r"[^A-Za-z0-9_.]", "", nombre)
@@ -80,8 +75,8 @@ class ValidadorApp:
     def __init__(self, root):
         self.root = root
         self.root.title("Validador de Soportes PDF - EPS")
-        self.root.geometry("1060x660")
-        self.root.minsize(720, 500)
+        self.root.geometry("1100x670")
+        self.root.minsize(760, 510)
         self.root.configure(bg="#0B2545")
 
         self.is_running = False
@@ -96,7 +91,7 @@ class ValidadorApp:
         top = tk.Frame(self.root, bg="#005A9C", pady=4)
         top.pack(fill="x")
 
-        # Fila 1: Ruta + botones
+        # Fila 1
         row1 = tk.Frame(top, bg="#005A9C")
         row1.pack(fill="x", padx=8, pady=(1, 3))
 
@@ -125,9 +120,16 @@ class ValidadorApp:
         )
         self.btn_validate.pack(side="left", padx=2)
 
-        self.btn_rename = tk.Button(
-            row1, text="🔄 FVS→FEV", bg="#F59E0B", fg="#000000",
+        self.btn_correct = tk.Button(
+            row1, text="🛠 Corregir", bg="#F59E0B", fg="#000000",
             activebackground="#D97706", activeforeground="#000000",
+            command=self.run_correct_all, **btn_style
+        )
+        self.btn_correct.pack(side="left", padx=2)
+
+        self.btn_rename = tk.Button(
+            row1, text="🔄 FVS→FEV", bg="#EAB308", fg="#000000",
+            activebackground="#CA8A04", activeforeground="#000000",
             command=self.run_rename_fvs_to_fev, **btn_style
         )
         self.btn_rename.pack(side="left", padx=2)
@@ -139,7 +141,7 @@ class ValidadorApp:
         )
         self.btn_zip.pack(side="left", padx=2)
 
-        # Fila 2: Obligatorios + NIT + lote
+        # Fila 2
         row2 = tk.Frame(top, bg="#005A9C")
         row2.pack(fill="x", padx=8, pady=(0, 2))
 
@@ -151,7 +153,7 @@ class ValidadorApp:
             font=("Consolas", 9, "bold"), relief="solid", bd=1,
             padx=8, pady=2, command=self.open_mandatory_selector
         )
-        self.btn_mandatory.pack(side="left", padx=(0, 12))
+        self.btn_mandatory.pack(side="left", padx=(0, 10))
 
         tk.Label(row2, text="NIT:", bg="#005A9C", fg="white",
                  font=("Segoe UI", 9, "bold")).pack(side="left", padx=(0, 4))
@@ -159,15 +161,23 @@ class ValidadorApp:
         self.nit_var = tk.StringVar(value=NIT_DEFECTO)
         tk.Entry(row2, textvariable=self.nit_var, width=11,
                  font=("Consolas", 9, "bold"), bg="#F0F4F8", fg="#000000"
-                 ).pack(side="left", padx=(0, 10), ipady=1)
+                 ).pack(side="left", padx=(0, 8), ipady=1)
+
+        self.autofix_var = tk.BooleanVar(value=True)
+        tk.Checkbutton(
+            row2, text="☑ Corregir nombres al validar", variable=self.autofix_var,
+            bg="#005A9C", fg="#FDE68A", activebackground="#005A9C",
+            activeforeground="white", selectcolor="#005A9C",
+            font=("Segoe UI", 8, "bold")
+        ).pack(side="left", padx=(0, 6))
 
         self.batch_var = tk.BooleanVar(value=True)
         tk.Checkbutton(
-            row2, text="Validar todas las EV hermanas",
-            variable=self.batch_var, bg="#005A9C", fg="white",
-            activebackground="#005A9C", activeforeground="white",
-            selectcolor="#005A9C", font=("Segoe UI", 8)
-        ).pack(side="left", padx=(0, 8))
+            row2, text="Todas las EV hermanas", variable=self.batch_var,
+            bg="#005A9C", fg="white", activebackground="#005A9C",
+            activeforeground="white", selectcolor="#005A9C",
+            font=("Segoe UI", 8)
+        ).pack(side="left", padx=(0, 6))
 
         self.engine_lbl = tk.Label(
             row2, text=f"PDF: {(PDF_ENGINE or 'NO').upper()}",
@@ -175,7 +185,7 @@ class ValidadorApp:
         )
         self.engine_lbl.pack(side="right")
 
-        # Fila 3: opciones ZIP
+        # Fila 3: ZIP
         row3 = tk.Frame(top, bg="#005A9C")
         row3.pack(fill="x", padx=8, pady=(0, 2))
 
@@ -201,7 +211,7 @@ class ValidadorApp:
         )
         self.combo_zip_mode.pack(side="left", padx=(0, 10))
 
-        tk.Label(row3, text="(Un ZIP por EV: PDFs directos en la raíz del ZIP)",
+        tk.Label(row3, text="(Un ZIP por EV: PDFs directos en raíz)",
                  bg="#005A9C", fg="#BAE6FD", font=("Segoe UI", 8)).pack(side="right")
 
         # Progreso
@@ -210,13 +220,13 @@ class ValidadorApp:
         self.progress = ttk.Progressbar(prog_frame, mode="determinate")
         self.progress.pack(fill="x", padx=2, pady=1)
 
-        # Paneles negros
+        # Paneles
         main = tk.PanedWindow(self.root, orient="horizontal", bg="#0B2545",
                               sashwidth=4, sashrelief="raised", bd=2)
         main.pack(fill="both", expand=True, padx=4, pady=(1, 3))
 
         left_frame = tk.LabelFrame(
-            main, text=" ✅ SOPORTES CORRECTOS / PROCESO OK ",
+            main, text=" ✅ SOPORTES CORRECTOS / CORREGIDOS ",
             bg="#000000", fg="#34D399", font=("Segoe UI", 9, "bold"),
             bd=2, relief="groove"
         )
@@ -376,6 +386,7 @@ class ValidadorApp:
         self.btn_validate.configure(state=st)
         self.btn_zip.configure(state=st)
         self.btn_rename.configure(state=st)
+        self.btn_correct.configure(state=st)
         self.btn_mandatory.configure(state=st)
         self.combo_zip_name.configure(state="readonly" if enabled else "disabled")
         self.combo_zip_mode.configure(state="readonly" if enabled else "disabled")
@@ -388,16 +399,26 @@ class ValidadorApp:
             return p
         drive, tail = os.path.splitdrive(p)
         parts = tail.split(os.sep)
+        # Intento 1: quitar - + # solo al inicio/fin de cada segmento
         cleaned = []
         for part in parts:
-            cp = re.sub(r'^[\s#\-]+|[\s#\-]+$', '', part)
+            cp = re.sub(r'^[\s#\-\+]+|[\s#\-\+]+$', '', part)
             cleaned.append(cp if cp else part)
         p2 = os.path.normpath(drive + os.sep.join(cleaned))
         if os.path.exists(p2):
             return p2
-        p3 = os.path.normpath(drive + os.sep.join([re.sub(r'[#\-]', '', x) for x in parts]))
+        # Intento 2: quitar todos los - + # de cada segmento
+        p3 = os.path.normpath(drive + os.sep.join([re.sub(r'[#\-\+]', '', x) for x in parts]))
         if os.path.exists(p3):
             return p3
+        # Intento 3: canonizar segmentos EVxxx
+        p4_parts = []
+        for x in parts:
+            ev = extraer_ev_canonico(x)
+            p4_parts.append(ev if ev else x)
+        p4 = os.path.normpath(drive + os.sep.join(p4_parts))
+        if os.path.exists(p4):
+            return p4
         return p
 
     def browse_folder(self):
@@ -428,8 +449,29 @@ class ValidadorApp:
         self.progress["value"] = 0
         self.set_buttons(False)
         self.is_running = True
-        self.status_var.set("Validando...")
-        threading.Thread(target=self._worker_validate, args=(path,), daemon=True).start()
+        do_fix = bool(self.autofix_var.get())
+        self.status_var.set("Validando y corrigiendo nombres..." if do_fix else "Validando...")
+        threading.Thread(target=self._worker_validate, args=(path, do_fix), daemon=True).start()
+
+    def run_correct_all(self):
+        if self.is_running:
+            return
+        path = self._resolve_path(self.path_var.get())
+        if not path or not os.path.isdir(path):
+            messagebox.showwarning("Atención", "Pega o selecciona primero una carpeta válida.")
+            return
+        if PDF_ENGINE is None:
+            messagebox.showerror("Error", "Falta librería pypdf.")
+            return
+        self.path_var.set(path)
+        self.selected_folder = path
+        self._clear_panels()
+        self.results.clear()
+        self.progress["value"] = 0
+        self.set_buttons(False)
+        self.is_running = True
+        self.status_var.set("Corrigiendo nombres automáticamente...")
+        threading.Thread(target=self._worker_validate, args=(path, True), daemon=True).start()
 
     def run_rename_fvs_to_fev(self):
         if self.is_running:
@@ -438,15 +480,12 @@ class ValidadorApp:
         if not path or not os.path.isdir(path):
             messagebox.showwarning("Atención", "Pega o selecciona primero una carpeta válida.")
             return
-
         if not messagebox.askyesno(
             "Renombrar FVS a FEV",
-            "Se renombrarán en todas las carpetas EV los archivos:\n\n"
-            "FVS_892115010_EVxxxxxx.pdf  →  FEV_892115010_EVxxxxxx.pdf\n\n"
-            "¿Desea continuar?"
+            "Se renombrarán en todas las carpetas EV:\n\n"
+            "FVS_892115010_EVxxxxxx.pdf  →  FEV_892115010_EVxxxxxx.pdf\n\n¿Continuar?"
         ):
             return
-
         self.path_var.set(path)
         self.selected_folder = path
         self._clear_panels()
@@ -474,8 +513,16 @@ class ValidadorApp:
         self.status_var.set("Comprimiendo ZIP...")
         threading.Thread(target=self._worker_zip, args=(path, opts), daemon=True).start()
 
-    def _worker_validate(self, root_path):
+    def _worker_validate(self, root_path, do_autofix):
         try:
+            if do_autofix:
+                fixed, conflicts = self._autofix_names(root_path)
+                for ev, old, new in fixed:
+                    self.root.after(0, lambda e=ev, o=old, n=new:
+                                    self._append_ok(f"🛠 {e}: {o}  →  {n}"))
+                for ev, old, reason in conflicts:
+                    self.root.after(0, lambda e=ev, o=old, r=reason:
+                                    self._append_err(f"⚠ No se corrigió {e}/{o}: {r}", "warn"))
             self._do_validate(root_path)
         except Exception as e:
             self.root.after(0, lambda e=e: self._append_err(f"❌ Error: {e}", "err"))
@@ -528,7 +575,59 @@ class ValidadorApp:
         return sorted([(p, ev) for p, ev in evs_map.items()], key=lambda x: x[1].upper())
 
     # ---------------------------------------------------------------------
-    # RENOMBRAR FVS -> FEV
+    # AUTOCORRECCIÓN DE NOMBRES
+    # ---------------------------------------------------------------------
+    def _autofix_names(self, root_path):
+        ev_folders = self._find_ev_folders(root_path)
+        nit = self.nit_var.get().strip() or NIT_DEFECTO
+        fixed = []
+        conflicts = []
+
+        for folder, ev_canonico in ev_folders:
+            try:
+                files = sorted([f for f in os.listdir(folder)
+                                if f.lower().endswith(".pdf") and
+                                os.path.isfile(os.path.join(folder, f))])
+            except OSError as e:
+                conflicts.append((ev_canonico, "*", f"Sin acceso: {e}"))
+                continue
+
+            for fname in files:
+                stem, _ext = os.path.splitext(fname)
+                parts = stem.split("_")
+                if not parts:
+                    continue
+                code = parts[0].upper()
+                if code not in CATALOGO:
+                    continue  # código desconocido: no tocar
+
+                target_name = f"{code}_{nit}_{ev_canonico}.pdf"
+                if fname == target_name:
+                    continue
+
+                old_p = os.path.join(folder, fname)
+                new_p = os.path.join(folder, target_name)
+
+                try:
+                    if os.path.normcase(old_p) == os.path.normcase(new_p):
+                        # Solo cambia mayúsculas/minúsculas en Windows
+                        tmp = os.path.join(folder, f"__tmp_{os.getpid()}__.tmp")
+                        os.rename(old_p, tmp)
+                        os.rename(tmp, new_p)
+                        fixed.append((ev_canonico, fname, target_name))
+                    else:
+                        if os.path.exists(new_p):
+                            conflicts.append((ev_canonico, fname, f"ya existe {target_name}"))
+                            continue
+                        os.rename(old_p, new_p)
+                        fixed.append((ev_canonico, fname, target_name))
+                except Exception as e:
+                    conflicts.append((ev_canonico, fname, str(e)))
+
+        return fixed, conflicts
+
+    # ---------------------------------------------------------------------
+    # FVS -> FEV
     # ---------------------------------------------------------------------
     def _do_rename_fvs_fev(self, root_path):
         ev_folders = self._find_ev_folders(root_path)
@@ -562,14 +661,19 @@ class ValidadorApp:
                     new_name = re.sub(r'^FVS_', 'FEV_', fname, flags=re.IGNORECASE)
                     old_p = os.path.join(folder, fname)
                     new_p = os.path.join(folder, new_name)
-                    if os.path.exists(new_p):
+                    if os.path.normcase(old_p) != os.path.normcase(new_p) and os.path.exists(new_p):
                         omitidos += 1
                         self.root.after(0, lambda fn=ev_canonico, o=fname, n=new_name:
                                         self._append_err(
                                             f"⚠ Omitido en {fn}: ya existe {n} (no se reemplazó {o})", "warn"))
                         continue
                     try:
-                        os.rename(old_p, new_p)
+                        if os.path.normcase(old_p) == os.path.normcase(new_p):
+                            tmp = os.path.join(folder, f"__tmp_{os.getpid()}__.tmp")
+                            os.rename(old_p, tmp)
+                            os.rename(tmp, new_p)
+                        else:
+                            os.rename(old_p, new_p)
                         renombrados += 1
                         self.root.after(0, lambda fn=ev_canonico, o=fname, n=new_name:
                                         self._append_ok(f"🔄 {fn}: {o}  →  {n}"))
@@ -595,7 +699,7 @@ class ValidadorApp:
             f"FVS→FEV terminado: {renombrados} renombrado(s)."))
 
     # ---------------------------------------------------------------------
-    # VALIDACIÓN
+    # VALIDACIÓN ESTRICTA
     # ---------------------------------------------------------------------
     def _do_validate(self, root_path):
         nit = self.nit_var.get().strip()
@@ -641,7 +745,7 @@ class ValidadorApp:
 
         if mismatch_lines:
             self.root.after(0, lambda: self._append_err("\n" + "=" * 56, "header"))
-            self.root.after(0, lambda: self._append_err(" SOPORTE / FACTURA NO COINCIDE CON SUBCARPETA", "header"))
+            self.root.after(0, lambda: self._append_err(" SOPORTE / EVENTO NO COINCIDE", "header"))
             self.root.after(0, lambda: self._append_err("=" * 56 + "\n", "header"))
             for m in mismatch_lines:
                 self.root.after(0, lambda m=m: self._append_err(f"⚠ {m}", "warn"))
@@ -687,21 +791,31 @@ class ValidadorApp:
                               f"(debe ser CODIGO_{nit}_{ev_canonico}.pdf)")
                 continue
 
-            code, file_nit, file_ev = parts[0].upper(), parts[1], parts[2]
+            code_raw, file_nit, file_ev = parts[0], parts[1], parts[2]
+            code = code_raw.upper()
+            code_ok = (code_raw == code) and (code in CATALOGO)
             nit_ok = (file_nit == nit)
-            ev_ok = (file_ev.upper() == ev_canonico.upper())
-            code_ok = code in CATALOGO
+            ev_ok = (file_ev == ev_canonico)  # estricto: mayúsculas exactas
 
             if not code_ok:
-                errors.append(f"❌ Código desconocido '{code}' en '{ev_canonico}': {fname}")
+                if code in CATALOGO:
+                    errors.append(f"❌ Código debe ir en mayúsculas exactas en '{ev_canonico}': {fname} "
+                                  f"(tiene '{code_raw}', debe ser '{code}')")
+                else:
+                    errors.append(f"❌ Código desconocido '{code_raw}' en '{ev_canonico}': {fname}")
+
             if not nit_ok:
                 errors.append(f"❌ NIT incorrecto en '{ev_canonico}': {fname} "
                               f"(tiene '{file_nit}', debe ser '{nit}')")
+
             if not ev_ok:
                 etiqueta = "FACTURA" if code in CODIGOS_FACTURA else code
-                mismatches.append(f"{etiqueta} no coincide con subcarpeta: {file_ev} vs {ev_canonico}")
+                if file_ev.upper() == ev_canonico.upper():
+                    mismatches.append(f"{etiqueta} evento en minúsculas/mayúsculas incorrectas: {file_ev} vs {ev_canonico}")
+                else:
+                    mismatches.append(f"{etiqueta} no coincide con subcarpeta: {file_ev} vs {ev_canonico}")
 
-            if nit_ok and ev_ok and code_ok:
+            if code_ok and nit_ok and ev_ok:
                 valid_codes.add(code)
                 if code in mandatory_set:
                     matched_mandatory.append(code)
@@ -772,7 +886,7 @@ class ValidadorApp:
         return (len(errs) == 0), errs
 
     # ---------------------------------------------------------------------
-    # COMPRESIÓN ZIP
+    # ZIP
     # ---------------------------------------------------------------------
     def _do_zip(self, root_path, opts):
         nit = self.nit_var.get().strip() or NIT_DEFECTO
@@ -822,7 +936,6 @@ class ValidadorApp:
                 try:
                     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
                         for full, rel in task["files"]:
-                            # ---> AQUÍ: PDFs directos en la raíz del ZIP (sin carpeta EVxxxx)
                             arcname = rel.replace("\\", "/")
                             zf.write(full, arcname=arcname)
                             done_files += 1
@@ -923,7 +1036,7 @@ class ValidadorApp:
                 f.write(f"Fecha: {datetime.now():%Y-%m-%d %H:%M:%S}\n")
                 f.write(f"Ruta: {self.selected_folder}\n")
                 f.write(f"Obligatorios (al menos 1): {', '.join(sorted(self.mandatory_set))}\n")
-                f.write(f"NIT: {self.nit_var.get()}\n\n--- CORRECTOS (OK) ---\n")
+                f.write(f"NIT: {self.nit_var.get()}\n\n--- CORRECTOS / CORREGIDOS ---\n")
                 f.write(self.txt_ok.get("1.0", tk.END).strip() + "\n\n--- ERRORES ---\n")
                 f.write(self.txt_err.get("1.0", tk.END).strip() + "\n")
             messagebox.showinfo("Reporte exportado", f"Se guardaron:\n\n• {csv_path}\n• {txt_path}")
