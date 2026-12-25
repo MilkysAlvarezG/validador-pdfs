@@ -1,11 +1,10 @@
 """
 =============================================================================
- VALIDADOR DOCUMENTAL DE SOPORTES PDF - EPS
- - Validación estricta: CODIGO_892115010_EV123456.pdf (mayúsculas exactas)
- - Autocorrección automática de nombres al validar (NIT, EV, mayúsculas)
- - Limpieza de caracteres - + # en carpetas/rutas
- - Catálogo oficial sin FBS/FEB; incluye FVS y FEV
- - Botón FVS→FEV y ZIP plano por cada EV
+ VALIDADOR DOCUMENTAL DE SOPORTES PDF - EPS (v6 CORREGIDO)
+ - Todos los soportes obligatorios seleccionados son exigidos (lógica AND).
+ - Opción: FVS y FEV como factura equivalente (cualquiera de las dos).
+ - Reporta en rojo cada soporte obligatorio faltante.
+ - Autocorrección segura, renombrado de prefijos, limpieza de - + #, ZIP plano.
 =============================================================================
 """
 
@@ -54,7 +53,6 @@ NIT_DEFECTO = "892115010"
 
 
 def extraer_ev_canonico(nombre):
-    """Extrae EV + dígitos ignorando - + # espacios."""
     if not nombre:
         return None
     m = re.search(r"EV[\s\-_#\+]*(\d+)", nombre, re.IGNORECASE)
@@ -64,7 +62,6 @@ def extraer_ev_canonico(nombre):
 
 
 def limpiar_nombre_carpeta(nombre):
-    """Deja solo letras, números, _ y . (quita - + # espacios)."""
     if not nombre:
         return ""
     limpio = re.sub(r"[^A-Za-z0-9_.]", "", nombre)
@@ -75,7 +72,7 @@ class ValidadorApp:
     def __init__(self, root):
         self.root = root
         self.root.title("Validador de Soportes PDF - EPS")
-        self.root.geometry("1100x670")
+        self.root.geometry("1120x680")
         self.root.minsize(760, 510)
         self.root.configure(bg="#0B2545")
 
@@ -83,6 +80,7 @@ class ValidadorApp:
         self.selected_folder = ""
         self.results = []
         self.mandatory_set = {"FVS"}
+        self.factura_equiv_var = tk.BooleanVar(value=False)
 
         self._build_ui()
         self._bind_shortcuts()
@@ -128,9 +126,9 @@ class ValidadorApp:
         self.btn_correct.pack(side="left", padx=2)
 
         self.btn_rename = tk.Button(
-            row1, text="🔄 FVS→FEV", bg="#EAB308", fg="#000000",
+            row1, text="🔄 Renombrar código", bg="#EAB308", fg="#000000",
             activebackground="#CA8A04", activeforeground="#000000",
-            command=self.run_rename_fvs_to_fev, **btn_style
+            command=self.open_rename_dialog, **btn_style
         )
         self.btn_rename.pack(side="left", padx=2)
 
@@ -145,7 +143,7 @@ class ValidadorApp:
         row2 = tk.Frame(top, bg="#005A9C")
         row2.pack(fill="x", padx=8, pady=(0, 2))
 
-        tk.Label(row2, text="Obligatorio (al menos 1):", bg="#005A9C", fg="white",
+        tk.Label(row2, text="Obligatorios (TODOS):", bg="#005A9C", fg="white",
                  font=("Segoe UI", 9, "bold")).pack(side="left", padx=(0, 4))
 
         self.btn_mandatory = tk.Button(
@@ -226,7 +224,7 @@ class ValidadorApp:
         main.pack(fill="both", expand=True, padx=4, pady=(1, 3))
 
         left_frame = tk.LabelFrame(
-            main, text=" ✅ SOPORTES CORRECTOS / CORREGIDOS ",
+            main, text=" ✅ SOPORTES CORRECTOS / PROCESO OK ",
             bg="#000000", fg="#34D399", font=("Segoe UI", 9, "bold"),
             bd=2, relief="groove"
         )
@@ -292,23 +290,37 @@ class ValidadorApp:
         self.path_entry.icursor(tk.END)
         return "break"
 
+    # ---------------------------------------------------------------------
+    # SELECTOR DE OBLIGATORIOS (TODOS)
+    # ---------------------------------------------------------------------
     def open_mandatory_selector(self):
         if self.is_running:
             return
         dlg = tk.Toplevel(self.root)
-        dlg.title("Soportes obligatorios (al menos 1)")
-        dlg.geometry("460x480")
+        dlg.title("Soportes obligatorios (TODOS deben estar)")
+        dlg.geometry("500x540")
         dlg.configure(bg="#0B2545")
         dlg.transient(self.root)
         dlg.grab_set()
 
-        tk.Label(dlg, text="Marque uno o varios prefijos obligatorios:",
+        tk.Label(dlg, text="Marque TODOS los soportes obligatorios:",
                  bg="#0B2545", fg="white", font=("Segoe UI", 10, "bold")
                  ).pack(pady=(10, 2), padx=12, anchor="w")
 
-        tk.Label(dlg, text="La carpeta será válida si contiene AL MENOS UNO de los marcados.",
-                 bg="#0B2545", fg="#BAE6FD", font=("Segoe UI", 8)
-                 ).pack(padx=12, anchor="w", pady=(0, 6))
+        tk.Label(dlg, text="Si una carpeta no tiene TODOS los marcados, saldrá con error indicando cuál falta.",
+                 bg="#0B2545", fg="#BAE6FD", font=("Segoe UI", 8),
+                 wraplength=470, justify="left"
+                 ).pack(padx=12, anchor="w", pady=(0, 4))
+
+        # Equivalencia FVS/FEV
+        equiv_btn = tk.Checkbutton(
+            dlg, text="☐ Tratar FVS y FEV como factura equivalente (basta una de las dos)",
+            variable=self.factura_equiv_var,
+            bg="#0B2545", fg="#FDE68A", activebackground="#0B2545",
+            activeforeground="white", selectcolor="#0B2545",
+            font=("Segoe UI", 8, "bold"), anchor="w"
+        )
+        equiv_btn.pack(fill="x", padx=12, pady=(4, 6))
 
         canvas_frame = tk.Frame(dlg, bg="#000000", bd=1, relief="solid")
         canvas_frame.pack(fill="both", expand=True, padx=12, pady=4)
@@ -336,7 +348,7 @@ class ValidadorApp:
         def apply():
             selected = {c for c, v in vars_map.items() if v.get()}
             if not selected:
-                messagebox.showwarning("Aviso", "Debe marcar al menos uno.", parent=dlg)
+                messagebox.showwarning("Aviso", "Debe marcar al menos un soporte obligatorio.", parent=dlg)
                 return
             self.mandatory_set = selected
             self._update_mandatory_button()
@@ -354,6 +366,8 @@ class ValidadorApp:
     def _update_mandatory_button(self):
         ordered = [c for c in CATALOGO.keys() if c in self.mandatory_set]
         txt = ", ".join(ordered[:3]) + (f" +{len(ordered)-3}" if len(ordered) > 3 else "")
+        if self.factura_equiv_var.get() and ({"FVS", "FEV"} & self.mandatory_set):
+            txt += " (FVS/FEV eq.)"
         self.btn_mandatory.configure(text=f"{txt} ▼")
 
     def _clear_panels(self):
@@ -399,7 +413,6 @@ class ValidadorApp:
             return p
         drive, tail = os.path.splitdrive(p)
         parts = tail.split(os.sep)
-        # Intento 1: quitar - + # solo al inicio/fin de cada segmento
         cleaned = []
         for part in parts:
             cp = re.sub(r'^[\s#\-\+]+|[\s#\-\+]+$', '', part)
@@ -407,11 +420,9 @@ class ValidadorApp:
         p2 = os.path.normpath(drive + os.sep.join(cleaned))
         if os.path.exists(p2):
             return p2
-        # Intento 2: quitar todos los - + # de cada segmento
         p3 = os.path.normpath(drive + os.sep.join([re.sub(r'[#\-\+]', '', x) for x in parts]))
         if os.path.exists(p3):
             return p3
-        # Intento 3: canonizar segmentos EVxxx
         p4_parts = []
         for x in parts:
             ev = extraer_ev_canonico(x)
@@ -428,6 +439,224 @@ class ValidadorApp:
         if folder:
             self.path_var.set(os.path.normpath(folder))
 
+    # ---------------------------------------------------------------------
+    # DIÁLOGO RENOMBRAR PREFIJO
+    # ---------------------------------------------------------------------
+    def open_rename_dialog(self):
+        if self.is_running:
+            return
+        path = self._resolve_path(self.path_var.get())
+        if not path or not os.path.isdir(path):
+            messagebox.showwarning("Atención", "Pega o selecciona primero una carpeta válida.")
+            return
+        self.path_var.set(path)
+        self.selected_folder = path
+
+        dlg = tk.Toplevel(self.root)
+        dlg.title("Renombrar prefijo en todas las carpetas EV")
+        dlg.geometry("520x390")
+        dlg.configure(bg="#0B2545")
+        dlg.transient(self.root)
+        dlg.grab_set()
+        dlg.resizable(False, False)
+
+        dlg.update_idletasks()
+        x = self.root.winfo_x() + (self.root.winfo_width() - 520) // 2
+        y = self.root.winfo_y() + (self.root.winfo_height() - 390) // 2
+        dlg.geometry(f"+{max(0, x)}+{max(0, y)}")
+
+        tk.Label(dlg, text="🔄 Renombrar prefijo de PDF en TODAS las EV",
+                 bg="#0B2545", fg="white", font=("Segoe UI", 11, "bold")
+                 ).pack(pady=(12, 4), padx=14, anchor="w")
+
+        tk.Label(dlg, text=f"Ruta: {path}",
+                 bg="#0B2545", fg="#94A3B8", font=("Consolas", 8),
+                 wraplength=490, justify="left").pack(padx=14, anchor="w", pady=(0, 8))
+
+        f1 = tk.Frame(dlg, bg="#0B2545")
+        f1.pack(fill="x", padx=14, pady=4)
+        tk.Label(f1, text="Prefijo actual:", bg="#0B2545", fg="white",
+                 font=("Segoe UI", 9, "bold"), width=16, anchor="w").pack(side="left")
+        old_var = tk.StringVar(value="FVS")
+        cb_old = ttk.Combobox(
+            f1, textvariable=old_var, values=list(CATALOGO.keys()),
+            width=18, font=("Consolas", 10, "bold"), state="normal"
+        )
+        cb_old.pack(side="left", padx=4)
+
+        f2 = tk.Frame(dlg, bg="#0B2545")
+        f2.pack(fill="x", padx=14, pady=4)
+        tk.Label(f2, text="Nuevo prefijo:", bg="#0B2545", fg="white",
+                 font=("Segoe UI", 9, "bold"), width=16, anchor="w").pack(side="left")
+        new_var = tk.StringVar(value="FEV")
+        cb_new = ttk.Combobox(
+            f2, textvariable=new_var, values=list(CATALOGO.keys()),
+            width=18, font=("Consolas", 10, "bold"), state="normal"
+        )
+        cb_new.pack(side="left", padx=4)
+
+        preview_var = tk.StringVar()
+        tk.Label(dlg, textvariable=preview_var, bg="#000000", fg="#00FF66",
+                 font=("Consolas", 9), justify="left", anchor="w",
+                 padx=8, pady=6, wraplength=480).pack(fill="x", padx=14, pady=(8, 4))
+
+        def update_preview(*_args):
+            o = old_var.get().strip().upper().replace("_", "")
+            n = new_var.get().strip().upper().replace("_", "")
+            if not o or not n:
+                preview_var.set("Escriba prefijo actual y nuevo prefijo.")
+                return
+            ejemplo = f"{o}_{NIT_DEFECTO}_EV657357.pdf  →  {n}_{NIT_DEFECTO}_EV657357.pdf"
+            aviso = ""
+            if n not in CATALOGO:
+                aviso = "\n⚠ El nuevo prefijo no está en el catálogo oficial."
+            preview_var.set(f"Ejemplo:\n   {ejemplo}{aviso}")
+
+        cb_old.bind("<<ComboboxSelected>>", update_preview)
+        cb_new.bind("<<ComboboxSelected>>", update_preview)
+        cb_old.bind("<KeyRelease>", update_preview)
+        cb_new.bind("<KeyRelease>", update_preview)
+        update_preview()
+
+        result = {"ok": False}
+
+        def apply():
+            o = old_var.get().strip().upper().replace("_", "")
+            n = new_var.get().strip().upper().replace("_", "")
+            if not o or not n:
+                messagebox.showwarning("Aviso", "Debe indicar prefijo actual y nuevo prefijo.", parent=dlg)
+                return
+            if o == n:
+                messagebox.showwarning("Aviso", "El prefijo actual y el nuevo son iguales.", parent=dlg)
+                return
+            if not re.match(r"^[A-Z0-9]+$", n):
+                messagebox.showwarning("Aviso", "El nuevo prefijo solo debe tener letras/números.", parent=dlg)
+                return
+            result["old"] = o
+            result["new"] = n
+            result["ok"] = True
+            dlg.destroy()
+
+        btn_row = tk.Frame(dlg, bg="#0B2545")
+        btn_row.pack(fill="x", padx=14, pady=(8, 12))
+        tk.Button(btn_row, text="✅ Renombrar en todas las EV", bg="#F59E0B", fg="#000000",
+                  font=("Segoe UI", 9, "bold"), padx=12, pady=5,
+                  command=apply).pack(side="right", padx=3)
+        tk.Button(btn_row, text="Cancelar", bg="#334155", fg="white",
+                  font=("Segoe UI", 9, "bold"), padx=14, pady=5,
+                  command=dlg.destroy).pack(side="right", padx=3)
+
+        self.root.wait_window(dlg)
+        if result.get("ok"):
+            old_p, new_p = result["old"], result["new"]
+            if messagebox.askyesno(
+                "Confirmar renombrado masivo",
+                f"Se cambiarán todos los archivos que empiecen por '{old_p}_' a '{new_p}_'\n"
+                f"en todas las carpetas EV de la ruta seleccionada.\n\n¿Desea continuar?"
+            ):
+                self.run_custom_rename(old_p, new_p, path)
+
+    def run_custom_rename(self, old_prefix, new_prefix, path):
+        if self.is_running:
+            return
+        self._clear_panels()
+        self.progress["value"] = 0
+        self.set_buttons(False)
+        self.is_running = True
+        self.status_var.set(f"Renombrando {old_prefix}_ → {new_prefix}_...")
+        threading.Thread(
+            target=self._worker_rename_prefix,
+            args=(path, old_prefix, new_prefix),
+            daemon=True
+        ).start()
+
+    def _worker_rename_prefix(self, root_path, old_prefix, new_prefix):
+        try:
+            self._do_rename_prefix(root_path, old_prefix, new_prefix)
+        except Exception as e:
+            self.root.after(0, lambda e=e: self._append_err(f"❌ Error renombrando: {e}", "err"))
+        finally:
+            self.root.after(0, lambda: self._finish())
+
+    def _do_rename_prefix(self, root_path, old_prefix, new_prefix):
+        ev_folders = self._find_ev_folders(root_path)
+        if not ev_folders:
+            self.root.after(0, lambda: self._append_err(
+                f"❌ No se encontraron carpetas EV dentro de: {root_path}", "err"))
+            return
+
+        total = len(ev_folders)
+        self.root.after(0, lambda: self.progress.configure(maximum=total, value=0))
+
+        prefix_match = old_prefix.upper() + "_"
+        renombrados = 0
+        omitidos = 0
+        no_encontrados = 0
+
+        for idx, (folder, ev_canonico) in enumerate(ev_folders, 1):
+            try:
+                files = sorted([f for f in os.listdir(folder)
+                                if f.lower().endswith(".pdf")])
+            except OSError as e:
+                omitidos += 1
+                self.root.after(0, lambda fn=ev_canonico, e=e:
+                                self._append_err(f"❌ Sin acceso a '{fn}': {e}", "err"))
+                continue
+
+            matches = [f for f in files if f.upper().startswith(prefix_match)]
+            if not matches:
+                no_encontrados += 1
+            else:
+                for fname in matches:
+                    rest = fname[len(old_prefix):]
+                    new_name = new_prefix + rest
+                    old_p = os.path.join(folder, fname)
+                    new_p = os.path.join(folder, new_name)
+
+                    same_ci = os.path.normcase(old_p) == os.path.normcase(new_p)
+                    if not same_ci and os.path.exists(new_p):
+                        omitidos += 1
+                        self.root.after(0, lambda fn=ev_canonico, o=fname, n=new_name:
+                                        self._append_err(
+                                            f"⚠ Omitido en {fn}: ya existe {n} (no se reemplazó {o})", "warn"))
+                        continue
+                    try:
+                        if same_ci:
+                            if fname == new_name:
+                                continue
+                            tmp = os.path.join(folder, f"__tmp_{os.getpid()}__.tmp")
+                            os.rename(old_p, tmp)
+                            os.rename(tmp, new_p)
+                        else:
+                            os.rename(old_p, new_p)
+                        renombrados += 1
+                        self.root.after(0, lambda fn=ev_canonico, o=fname, n=new_name:
+                                        self._append_ok(f"🔄 {fn}: {o}  →  {n}"))
+                    except Exception as e:
+                        omitidos += 1
+                        self.root.after(0, lambda fn=ev_canonico, o=fname, e=e:
+                                        self._append_err(f"❌ No se pudo renombrar {fn}/{o}: {e}", "err"))
+
+            self.root.after(0, lambda v=idx: self.progress.configure(value=v))
+
+        if self.mandatory_set == {old_prefix} and new_prefix in CATALOGO and renombrados > 0:
+            self.mandatory_set = {new_prefix}
+            self.root.after(0, self._update_mandatory_button)
+
+        self.root.after(0, lambda: self._append_err(
+            f"\n{'=' * 56}\nRENOMBRADO {old_prefix}→{new_prefix}: {renombrados} hecho(s) | "
+            f"{omitidos} omitido(s) | {no_encontrados} carpeta(s) sin {old_prefix}\n{'=' * 56}",
+            "header"))
+        self.root.after(0, lambda: messagebox.showinfo(
+            f"Renombrar {old_prefix} → {new_prefix}",
+            f"Renombrados: {renombrados}\nOmitidos/conflictos: {omitidos}\n"
+            f"Carpetas sin {old_prefix}: {no_encontrados}"))
+        self.root.after(0, lambda: self.status_var.set(
+            f"Renombrado {old_prefix}→{new_prefix} terminado: {renombrados} archivo(s)."))
+
+    # ---------------------------------------------------------------------
+    # DISPARADORES
+    # ---------------------------------------------------------------------
     def run_validate(self):
         if self.is_running:
             return
@@ -473,28 +702,6 @@ class ValidadorApp:
         self.status_var.set("Corrigiendo nombres automáticamente...")
         threading.Thread(target=self._worker_validate, args=(path, True), daemon=True).start()
 
-    def run_rename_fvs_to_fev(self):
-        if self.is_running:
-            return
-        path = self._resolve_path(self.path_var.get())
-        if not path or not os.path.isdir(path):
-            messagebox.showwarning("Atención", "Pega o selecciona primero una carpeta válida.")
-            return
-        if not messagebox.askyesno(
-            "Renombrar FVS a FEV",
-            "Se renombrarán en todas las carpetas EV:\n\n"
-            "FVS_892115010_EVxxxxxx.pdf  →  FEV_892115010_EVxxxxxx.pdf\n\n¿Continuar?"
-        ):
-            return
-        self.path_var.set(path)
-        self.selected_folder = path
-        self._clear_panels()
-        self.progress["value"] = 0
-        self.set_buttons(False)
-        self.is_running = True
-        self.status_var.set("Renombrando FVS → FEV...")
-        threading.Thread(target=self._worker_rename_fvs_fev, args=(path,), daemon=True).start()
-
     def run_zip(self):
         if self.is_running:
             return
@@ -537,14 +744,6 @@ class ValidadorApp:
         finally:
             self.root.after(0, lambda: self._finish())
 
-    def _worker_rename_fvs_fev(self, root_path):
-        try:
-            self._do_rename_fvs_fev(root_path)
-        except Exception as e:
-            self.root.after(0, lambda e=e: self._append_err(f"❌ Error renombrando: {e}", "err"))
-        finally:
-            self.root.after(0, lambda: self._finish())
-
     def _finish(self):
         self.is_running = False
         self.set_buttons(True)
@@ -575,7 +774,7 @@ class ValidadorApp:
         return sorted([(p, ev) for p, ev in evs_map.items()], key=lambda x: x[1].upper())
 
     # ---------------------------------------------------------------------
-    # AUTOCORRECCIÓN DE NOMBRES
+    # AUTOCORRECCIÓN SEGURA
     # ---------------------------------------------------------------------
     def _autofix_names(self, root_path):
         ev_folders = self._find_ev_folders(root_path)
@@ -595,11 +794,28 @@ class ValidadorApp:
             for fname in files:
                 stem, _ext = os.path.splitext(fname)
                 parts = stem.split("_")
-                if not parts:
+                if len(parts) != 3:
                     continue
-                code = parts[0].upper()
+
+                code_raw, file_nit, file_ev = parts[0], parts[1], parts[2]
+                code = code_raw.upper()
                 if code not in CATALOGO:
-                    continue  # código desconocido: no tocar
+                    continue
+
+                nit_ok = (file_nit == nit)
+                nit_fixable = nit_ok or (
+                    file_nit.isdigit() and nit.isdigit() and
+                    (nit.startswith(file_nit) or file_nit.startswith(nit))
+                )
+
+                ev_ok = (file_ev == ev_canonico)
+                ev_fixable = ev_ok or (
+                    file_ev.upper().startswith(ev_canonico.upper()) and
+                    len(ev_canonico) >= 6
+                )
+
+                if not ev_fixable or not nit_fixable:
+                    continue
 
                 target_name = f"{code}_{nit}_{ev_canonico}.pdf"
                 if fname == target_name:
@@ -610,7 +826,6 @@ class ValidadorApp:
 
                 try:
                     if os.path.normcase(old_p) == os.path.normcase(new_p):
-                        # Solo cambia mayúsculas/minúsculas en Windows
                         tmp = os.path.join(folder, f"__tmp_{os.getpid()}__.tmp")
                         os.rename(old_p, tmp)
                         os.rename(tmp, new_p)
@@ -627,89 +842,21 @@ class ValidadorApp:
         return fixed, conflicts
 
     # ---------------------------------------------------------------------
-    # FVS -> FEV
-    # ---------------------------------------------------------------------
-    def _do_rename_fvs_fev(self, root_path):
-        ev_folders = self._find_ev_folders(root_path)
-        if not ev_folders:
-            self.root.after(0, lambda: self._append_err(
-                f"❌ No se encontraron carpetas EV dentro de: {root_path}", "err"))
-            return
-
-        total = len(ev_folders)
-        self.root.after(0, lambda: self.progress.configure(maximum=total, value=0))
-
-        renombrados = 0
-        omitidos = 0
-        no_encontrados = 0
-
-        for idx, (folder, ev_canonico) in enumerate(ev_folders, 1):
-            try:
-                files = sorted([f for f in os.listdir(folder)
-                                if f.lower().endswith(".pdf")])
-            except OSError as e:
-                omitidos += 1
-                self.root.after(0, lambda fn=ev_canonico, e=e:
-                                self._append_err(f"❌ Sin acceso a '{fn}': {e}", "err"))
-                continue
-
-            fvs_files = [f for f in files if f.upper().startswith("FVS_")]
-            if not fvs_files:
-                no_encontrados += 1
-            else:
-                for fname in fvs_files:
-                    new_name = re.sub(r'^FVS_', 'FEV_', fname, flags=re.IGNORECASE)
-                    old_p = os.path.join(folder, fname)
-                    new_p = os.path.join(folder, new_name)
-                    if os.path.normcase(old_p) != os.path.normcase(new_p) and os.path.exists(new_p):
-                        omitidos += 1
-                        self.root.after(0, lambda fn=ev_canonico, o=fname, n=new_name:
-                                        self._append_err(
-                                            f"⚠ Omitido en {fn}: ya existe {n} (no se reemplazó {o})", "warn"))
-                        continue
-                    try:
-                        if os.path.normcase(old_p) == os.path.normcase(new_p):
-                            tmp = os.path.join(folder, f"__tmp_{os.getpid()}__.tmp")
-                            os.rename(old_p, tmp)
-                            os.rename(tmp, new_p)
-                        else:
-                            os.rename(old_p, new_p)
-                        renombrados += 1
-                        self.root.after(0, lambda fn=ev_canonico, o=fname, n=new_name:
-                                        self._append_ok(f"🔄 {fn}: {o}  →  {n}"))
-                    except Exception as e:
-                        omitidos += 1
-                        self.root.after(0, lambda fn=ev_canonico, o=fname, e=e:
-                                        self._append_err(f"❌ No se pudo renombrar {fn}/{o}: {e}", "err"))
-
-            self.root.after(0, lambda v=idx: self.progress.configure(value=v))
-
-        if self.mandatory_set == {"FVS"} and renombrados > 0:
-            self.mandatory_set = {"FEV"}
-            self.root.after(0, self._update_mandatory_button)
-
-        self.root.after(0, lambda: self._append_err(
-            f"\n{'=' * 56}\nRENOMBRADO FVS→FEV: {renombrados} hecho(s) | {omitidos} omitido(s) | "
-            f"{no_encontrados} carpeta(s) sin FVS\n{'=' * 56}", "header"))
-        self.root.after(0, lambda: messagebox.showinfo(
-            "FVS → FEV",
-            f"Renombrados: {renombrados}\nOmitidos/conflictos: {omitidos}\n"
-            f"Carpetas sin FVS: {no_encontrados}"))
-        self.root.after(0, lambda: self.status_var.set(
-            f"FVS→FEV terminado: {renombrados} renombrado(s)."))
-
-    # ---------------------------------------------------------------------
-    # VALIDACIÓN ESTRICTA
+    # VALIDACIÓN ESTRICTA (TODOS LOS OBLIGATORIOS)
     # ---------------------------------------------------------------------
     def _do_validate(self, root_path):
         nit = self.nit_var.get().strip()
         mandatory_set = set(self.mandatory_set)
+        factura_equiv = bool(self.factura_equiv_var.get())
         ev_folders = self._find_ev_folders(root_path)
-        mand_txt = " / ".join([c for c in CATALOGO.keys() if c in mandatory_set])
+
+        mand_txt = ", ".join([c for c in CATALOGO.keys() if c in mandatory_set])
+        if factura_equiv and ({"FVS", "FEV"} & mandatory_set):
+            mand_txt += " (FVS/FEV equivalentes)"
 
         self.root.after(0, lambda: self._append_err(f"Ruta analizada: {root_path}", "info"))
         self.root.after(0, lambda: self._append_err(
-            f"Obligatorio (al menos 1): {mand_txt} | NIT: {nit} | Carpetas EV: {len(ev_folders)}", "info"))
+            f"Obligatorios (TODOS): {mand_txt} | NIT: {nit} | Carpetas EV: {len(ev_folders)}", "info"))
 
         if not ev_folders:
             self.root.after(0, lambda: self._append_err(
@@ -724,7 +871,7 @@ class ValidadorApp:
         for idx, (folder, ev_canonico) in enumerate(ev_folders, 1):
             self.root.after(0, lambda idx=idx, t=total, fn=ev_canonico:
                             self.status_var.set(f"Validando {idx}/{t}: {fn}"))
-            res = self._validate_folder(folder, ev_canonico, nit, mandatory_set)
+            res = self._validate_folder(folder, ev_canonico, nit, mandatory_set, factura_equiv)
             self.results.append(res)
             total_pdfs += res["pdf_count"]
 
@@ -732,7 +879,7 @@ class ValidadorApp:
                 ok_count += 1
                 matched = ", ".join(res.get("matched_mandatory", []))
                 self.root.after(0, lambda fn=ev_canonico, r=res, m=matched: self._append_ok(
-                    f"✔ {fn} -> OK ({r['pdf_count']} PDFs, incluye {m})"))
+                    f"✔ {fn} -> OK ({r['pdf_count']} PDFs | Obligatorios OK: {m})"))
             else:
                 bad_count += 1
                 mismatch_lines.extend(res["mismatches"])
@@ -756,26 +903,30 @@ class ValidadorApp:
         self.root.after(0, lambda: self.status_var.set(
             f"Finalizado: {ok_count} OK, {bad_count} con errores de {total} carpetas."))
 
-    def _validate_folder(self, folder, ev_canonico, nit, mandatory_set):
+    def _validate_folder(self, folder, ev_canonico, nit, mandatory_set, factura_equiv):
         try:
             files = [f for f in os.listdir(folder) if os.path.isfile(os.path.join(folder, f))]
         except OSError as e:
             return {"folder": ev_canonico, "ok": False, "pdf_count": 0,
                     "errors": [f"❌ Sin acceso a '{ev_canonico}': {e}"],
-                    "mismatches": [], "summary": "Sin acceso"}
+                    "mismatches": [], "matched_mandatory": [], "summary": "Sin acceso"}
 
         pdfs = sorted([f for f in files if f.lower().endswith(".pdf")])
         errors, mismatches = [], []
         valid_codes = set()
-        matched_mandatory = []
-        mand_txt = " / ".join([c for c in CATALOGO.keys() if c in mandatory_set])
-        ejemplo_mand = next(iter(sorted(mandatory_set)))
 
         if not pdfs:
-            errors.append(f"❌ La subcarpeta '{ev_canonico}' NO contiene el soporte obligatorio "
-                          f"({mand_txt}): ej. {ejemplo_mand}_{nit}_{ev_canonico}.pdf (sin PDFs)")
+            # Reportar todos los obligatorios faltantes
+            for req in sorted(mandatory_set):
+                if factura_equiv and req in ("FVS", "FEV"):
+                    errors.append(f"❌ La subcarpeta '{ev_canonico}' NO contiene factura obligatoria "
+                                  f"(FVS o FEV): ej. FVS_{nit}_{ev_canonico}.pdf (sin PDFs)")
+                    break
+                else:
+                    errors.append(f"❌ La subcarpeta '{ev_canonico}' NO contiene el soporte obligatorio: "
+                                  f"{req}_{nit}_{ev_canonico}.pdf (carpeta sin PDFs)")
             return {"folder": ev_canonico, "ok": False, "pdf_count": 0,
-                    "errors": errors, "mismatches": [], "summary": "Sin PDFs"}
+                    "errors": errors, "mismatches": [], "matched_mandatory": [], "summary": "Sin PDFs"}
 
         for fname in pdfs:
             full = os.path.join(folder, fname)
@@ -795,7 +946,7 @@ class ValidadorApp:
             code = code_raw.upper()
             code_ok = (code_raw == code) and (code in CATALOGO)
             nit_ok = (file_nit == nit)
-            ev_ok = (file_ev == ev_canonico)  # estricto: mayúsculas exactas
+            ev_ok = (file_ev == ev_canonico)
 
             if not code_ok:
                 if code in CATALOGO:
@@ -811,30 +962,57 @@ class ValidadorApp:
             if not ev_ok:
                 etiqueta = "FACTURA" if code in CODIGOS_FACTURA else code
                 if file_ev.upper() == ev_canonico.upper():
-                    mismatches.append(f"{etiqueta} evento en minúsculas/mayúsculas incorrectas: {file_ev} vs {ev_canonico}")
+                    mismatches.append(f"{etiqueta} evento en mayúsculas incorrectas: {file_ev} vs {ev_canonico}")
                 else:
                     mismatches.append(f"{etiqueta} no coincide con subcarpeta: {file_ev} vs {ev_canonico}")
 
             if code_ok and nit_ok and ev_ok:
                 valid_codes.add(code)
-                if code in mandatory_set:
-                    matched_mandatory.append(code)
 
-        if not matched_mandatory:
-            existe_mal = any(any(f.upper().startswith(m + "_") for m in mandatory_set) for f in pdfs)
-            if not existe_mal:
-                errors.append(f"❌ La subcarpeta '{ev_canonico}' NO contiene ninguno de los "
-                              f"soportes obligatorios ({mand_txt}): ej. {ejemplo_mand}_{nit}_{ev_canonico}.pdf")
+        # Separar obligatorios individuales y grupo FVS/FEV equivalente
+        req_individual = set(mandatory_set)
+        req_factura_equiv = False
+        if factura_equiv:
+            if "FVS" in req_individual or "FEV" in req_individual:
+                req_individual.discard("FVS")
+                req_individual.discard("FEV")
+                req_factura_equiv = True
+
+        matched_list = []
+
+        # Verificar cada obligatorio individual (TODOS deben estar)
+        for m in sorted(req_individual):
+            if m in valid_codes:
+                matched_list.append(m)
             else:
-                errors.append(f"❌ La subcarpeta '{ev_canonico}' NO tiene un soporte obligatorio "
-                              f"válido de ({mand_txt})")
+                existe_mal = any(f.upper().startswith(m + "_") for f in pdfs)
+                if existe_mal:
+                    errors.append(f"❌ Falta soporte obligatorio válido: {m}_{nit}_{ev_canonico}.pdf "
+                                  f"(hay archivo con prefijo {m}_ pero tiene error de nombre/NIT/evento)")
+                else:
+                    errors.append(f"❌ La subcarpeta '{ev_canonico}' NO contiene el soporte obligatorio: "
+                                  f"{m}_{nit}_{ev_canonico}.pdf")
+
+        # Verificar grupo factura equivalente FVS/FEV
+        if req_factura_equiv:
+            found_eq = sorted({"FVS", "FEV"} & valid_codes)
+            if found_eq:
+                matched_list.extend(found_eq)
+            else:
+                existe_mal = any(f.upper().startswith(("FVS_", "FEV_")) for f in pdfs)
+                if existe_mal:
+                    errors.append(f"❌ Falta factura obligatoria válida (FVS o FEV) en '{ev_canonico}' "
+                                  f"(hay archivo FVS_/FEV_ pero con error de nombre/NIT/evento)")
+                else:
+                    errors.append(f"❌ La subcarpeta '{ev_canonico}' NO contiene factura obligatoria: "
+                                  f"FVS_{nit}_{ev_canonico}.pdf o FEV_{nit}_{ev_canonico}.pdf")
 
         ok = (len(errors) == 0 and len(mismatches) == 0)
         return {
             "folder": ev_canonico, "ok": ok, "pdf_count": len(pdfs),
             "errors": errors, "mismatches": mismatches,
             "found_codes": sorted(valid_codes),
-            "matched_mandatory": sorted(set(matched_mandatory)),
+            "matched_mandatory": sorted(set(matched_list)),
             "summary": "OK" if ok else "Con hallazgos"
         }
 
@@ -997,7 +1175,7 @@ class ValidadorApp:
                 raw_files.append((full, arc_rel, fn))
 
         factura_fn = None
-        for priority_prefix in ("FVS_", "FEV_"):
+        for priority_prefix in ("FVS_", "FEV_", "FAT_"):
             for _, _, fn in raw_files:
                 if fn.upper().startswith(priority_prefix):
                     factura_fn = fn
@@ -1035,8 +1213,9 @@ class ValidadorApp:
                 f.write("REPORTE DE VALIDACIÓN DE SOPORTES\n" + "=" * 70 + "\n")
                 f.write(f"Fecha: {datetime.now():%Y-%m-%d %H:%M:%S}\n")
                 f.write(f"Ruta: {self.selected_folder}\n")
-                f.write(f"Obligatorios (al menos 1): {', '.join(sorted(self.mandatory_set))}\n")
-                f.write(f"NIT: {self.nit_var.get()}\n\n--- CORRECTOS / CORREGIDOS ---\n")
+                f.write(f"Obligatorios (TODOS): {', '.join(sorted(self.mandatory_set))}\n")
+                f.write(f"FVS/FEV equivalentes: {'Sí' if self.factura_equiv_var.get() else 'No'}\n")
+                f.write(f"NIT: {self.nit_var.get()}\n\n--- CORRECTOS / PROCESO ---\n")
                 f.write(self.txt_ok.get("1.0", tk.END).strip() + "\n\n--- ERRORES ---\n")
                 f.write(self.txt_err.get("1.0", tk.END).strip() + "\n")
             messagebox.showinfo("Reporte exportado", f"Se guardaron:\n\n• {csv_path}\n• {txt_path}")
